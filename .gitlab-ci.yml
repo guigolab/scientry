@@ -2,7 +2,7 @@ variables:
   APP_NAME_FRONT: lims_client
   APP_NAME_BACK: lims_server
   BASE_PATH: /lims
-""
+
 stages: 
   - build
   - deploy
