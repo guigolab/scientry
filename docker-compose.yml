@@ -17,7 +17,7 @@ services:
       - monstre
 
   lims_server:
-    image: gitlab.linux.crg.es:5005/monstre/lims/lims_server
+    image: gitlab.hpc.crg.es:5005/monstre/lims/lims_server
     container_name: ${API_HOST}
     restart: always
     volumes:
@@ -29,7 +29,7 @@ services:
       - monstre
 
   lims_client:
-    image: gitlab.linux.crg.es:5005/monstre/lims/lims_client
+    image: gitlab.hpc.crg.es:5005/monstre/lims/lims_client
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.lims_client.rule=Host(`genome.crg.es`) && PathPrefix(`/lims`)"
