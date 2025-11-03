@@ -126,8 +126,9 @@ export const useRecordStore = defineStore('record', {
                 this.catchError(error)
             }
         },
-        async downloadData(projectId: string, modelName: string, fields: string[], applyFilters: boolean) {
-            const downloadRequest = { format: "tsv", fields: fields.join(',') }
+        async downloadData(projectId: string, modelName: string, applyFilters: boolean, fields: string ) {
+            // encodedFields is a JSON string of {modelName: [field1, field2], ...}
+            const downloadRequest = { format: "tsv", fields }
             try {
                 this.isTSVLoading = true
                 const requestData = applyFilters ? { ...this.buildQuery(), ...downloadRequest } : { ...downloadRequest }

@@ -6,6 +6,8 @@ from ..project import projects_service
 from ..audit.audit_service import create_audit_log
 from db.enums import Actions, DocumentTypes
 
+DEFAULT_FIELDS = ['project_id', 'model_name', 'item_id', 'reference_id']
+
 def check_project_exists(project_id):
     if not ResearchProject.objects(project_id=project_id).first():
         raise NotFound(description=f"{project_id} not found")
@@ -43,13 +45,13 @@ def get_items(args):
             q_query =(Q(item_id__icontains=filter) | Q(item_id__iexact=filter))
 
         limit, offset = data.get_pagination(args)     
-
+        
         sort_column, sort_order = data.get_sort(args)
         
         format = args.pop('format', 'json')
         
         selected_fields = args.pop('fields', None)
-        
+
         query, q_query = data.create_query(args, q_query)
         items = ResearchItem.objects(**query)
         if q_query:
@@ -59,12 +61,30 @@ def get_items(args):
             sort = '-' + sort_column if sort_order == 'desc' else sort_column
             items = items.order_by(sort)
 
-        if selected_fields:
-            selected_fields = selected_fields.split(',')
-            items = items.only(*selected_fields)
+        # Extract project_id and model_name from query or args for TSV generation
+        project_id = query.get('project_id') or args.get('project_id')
+        model_name = query.get('model_name') or args.get('model_name')
+        
+        # Ensure reference_id is fetched if we have nested fields
+        if selected_fields and '.' in selected_fields:
+            # We have nested reference fields, need to ensure reference_id is fetched
+            # Parse selected fields to only fetch what's needed from current model
+            field_list = [f.strip() for f in selected_fields.split(',')]
+            current_model_fields = [f for f in field_list if '.' not in f]
+            # Always include reference_id if there are nested fields
+            if 'reference_id' not in current_model_fields:
+                items = items.only(*(current_model_fields + ['reference_id', 'project_id', 'model_name', 'item_id']))
+            else:
+                items = items.only(*(current_model_fields + ['project_id', 'model_name', 'item_id']))
+        elif selected_fields:
+            # Simple fields, no nesting
+            items = items.only(*selected_fields.split(','))
+        
+        fields_to_pass = selected_fields if selected_fields else DEFAULT_FIELDS
 
-        fields = selected_fields if selected_fields else ['project_id', 'model_name', 'item_id', 'reference_id']
-        return data.generate_response(format, fields, items, limit, offset)
+        return data.generate_response(format, fields_to_pass, items, limit, offset, 
+                                     project_id=project_id, 
+                                     model_name=model_name)
 
     except Exception as e:
         print(e)
