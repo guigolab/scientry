@@ -8,13 +8,17 @@ from werkzeug.exceptions import BadRequest
 def get_audit_logs(args):
     try:
         query_args = dict(**args)
+        project_ids = query_args.pop('project_id__in', None)
+        if project_ids:
+            project_ids = project_ids.split(',')
+            query_args['project_id__in'] = project_ids
         document_id = query_args.pop('document_id', None)
         limit, offset = data.get_pagination(query_args)
         sort_column, sort_order = data.get_sort(query_args)
 
         q_query = None
         if document_id:
-            q_query = (Q(document_id__icontains=document_id) | Q(document_id__iexact=document_id))
+            q_query = Q(document_id__icontains=document_id)
 
         logs = AuditLog.objects(**query_args)
         
@@ -77,3 +81,17 @@ def create_audit_log(user: str, action: Actions, document_type: DocumentTypes,
     )
     audit_log.save()
     return audit_log 
+
+def create_audit_logs(entries, chunk_size=1000):
+    """Bulk version of create_audit_log: `entries` is an iterable of create_audit_log kwargs.
+
+    One audit row per entry (same content as create_audit_log) but written with insert_many in chunks.
+    """
+    chunk = []
+    for entry in entries:
+        chunk.append(AuditLog(timestamp=datetime.now(), **entry))
+        if len(chunk) >= chunk_size:
+            AuditLog.objects.insert(chunk)
+            chunk = []
+    if chunk:
+        AuditLog.objects.insert(chunk)

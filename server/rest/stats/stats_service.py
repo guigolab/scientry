@@ -24,22 +24,11 @@ def lookup_data():
 NO_VALUE_KEY='No Entry'
 
 def get_link_stats(field, imm_dict):
-    query = {**imm_dict}
-    q_query = None
-
-    parsed_query, q_query = data_helper.create_query(query, q_query)
-    items = FileLink.objects(**parsed_query)
-    if q_query:
-        items = items.filter(q_query)
+    items, _ = data_helper.query_documents(FileLink, {**imm_dict})
     return launch_pipeline(field, items)
 
 def get_records_stats(field, imm_dict):
-    query = {**imm_dict}
-    q_query = None
-    parsed_query, q_query = data_helper.create_query(query, q_query)
-    items = ResearchItem.objects(**parsed_query)
-    if q_query:
-        items = items.filter(q_query)
+    items, _ = data_helper.query_documents(ResearchItem, {**imm_dict})
     return launch_pipeline(field, items)
 
 def get_stats(project_id, model_name, field, immutable_dict):
@@ -49,23 +38,21 @@ def get_stats(project_id, model_name, field, immutable_dict):
     if not project:
         raise NotFound(description=f"Project {project_id} not found")
 
-    model = ResearchModel.objects(name=model_name).first()
+    model = ResearchModel.objects(project_id=project_id, name=model_name).first()
     if not model:
         raise NotFound(description=f"Model {model_name} of {project_id} not found")
     filter = query.pop('filter',None)
     
-    q_query =(Q(item_id__icontains=filter) | Q(item_id__iexact=filter)) if filter else None
+    q_query =Q(item_id__icontains=filter) if filter else None
 
-    query = {'project_id':project_id, 'model_name':model_name, **query}  
+    query = {**query, 'project_id':project_id, 'model_name':model_name}  
 
-    parsed_query, q_query = data_helper.create_query(query, q_query)
-    items = ResearchItem.objects(**parsed_query)
-    if q_query:
-        items = items.filter(q_query)
-
+    items, _ = data_helper.query_documents(ResearchItem, query, q_query)
     return launch_pipeline(field, items)
 
 def launch_pipeline(field, items):
+    if not field or field.startswith('$'):
+        raise BadRequest(description="Invalid field name")
     try:
         pipeline = [
             {

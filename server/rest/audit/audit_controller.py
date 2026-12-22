@@ -2,7 +2,7 @@ from flask_restful import Resource
 from flask import Response, request
 from . import audit_service
 from flask_jwt_extended import jwt_required
-from wrappers import admin
+from wrappers import admin, project_access
 
 class AuditLogsAPI(Resource):
     @jwt_required()
@@ -13,7 +13,7 @@ class AuditLogsAPI(Resource):
 
 class ProjectAuditLogsAPI(Resource):
     @jwt_required()
-    @admin.admin_required()
+    @project_access.project_access_required()
     def get(self, project_id):
         response, mimetype = audit_service.get_project_audit_logs(project_id, request.args)
         return Response(response, mimetype=mimetype, status=200)

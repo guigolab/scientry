@@ -1,5 +1,5 @@
 from helpers import data, files as file_helper, links as link_helper, user as user_helper
-from db.enums import Actions, DocumentTypes
+from db.enums import Actions, DocumentTypes, LinkType
 from db.models import File, FileLink
 from ..audit.audit_service import create_audit_log
 from mongoengine.queryset.visitor import Q
@@ -26,9 +26,14 @@ def upload_links(project_id, model_name, files, metadata):
         return {"message": "Files uploaded"}
 
 
-#TODO: add file lock to avoid concurrency in tsv writing
+def parse_link_type(type):
+    try:
+        return LinkType(type)
+    except ValueError:
+        raise BadRequest(description=f"type must be one of {', '.join(t.value for t in LinkType)}")
+
 def upload_link(project_id, model_name, file, name, type,username, description=None):
-    user = user_helper.get_current_user()
+    parse_link_type(type)  # before anything is written to disk
     query = link_helper.create_link_query(project_id, model_name, name, type)
 
     if FileLink.objects(**query).first():
@@ -52,14 +57,13 @@ def upload_link(project_id, model_name, file, name, type,username, description=N
     ).save()
 
     create_audit_log(
-        user=user.name,
+        user=username,
         action=Actions.CREATE,
         document_type=DocumentTypes.FILE_LINK,
         document_id=link.hash,
         project_id=project_id,
         new_object=link.to_mongo().to_dict()
     )   
-    file_helper.update_file_map(file_hash, name, project_id, model_name, storage_path)
     return f"Protocol {name} created"
 
 def get_links(args):
@@ -69,23 +73,17 @@ def get_links(args):
     format = query.pop('format', 'json')
 
     if filter:
-        q_query = Q(name__icontains=filter) | Q(name__iexact=filter) | Q(description__icontains=filter) | Q(description__icontains=filter)
+        q_query = Q(name__icontains=filter) | Q(description__icontains=filter)
     
     limit, offset = data.get_pagination(query)
     sort_column, sort_order = data.get_sort(query)
 
-    query_set, q_query = data.create_query(query, q_query)
-    cursor = FileLink.objects(**query_set)
-    if q_query:
-        cursor = cursor.filter(q_query)
-    
-    if sort_column and sort_order:
-        cursor = data.apply_sorting(cursor, sort_column, sort_order)
+    cursor, _ = data.query_documents(FileLink, query, q_query, sort_column, sort_order)
     
     return data.generate_response(format, TSV_FIELDS, cursor, limit, offset)    
 
 def get_project_model_links(project_id, model_name, args):
-    query = {**data.project_model_query(project_id, model_name), **args}
+    query = {**args, **data.project_model_query(project_id, model_name)}
     return get_links(query)
     
 def save_link(file, hash, filename):
@@ -116,6 +114,8 @@ def delete_unbound_file(hash):
         return
     
     file_to_delete = File.objects(hash=hash).first()
+    if not file_to_delete:
+        return
     storage_path = file_to_delete.path
     try:
 
@@ -134,21 +134,31 @@ def delete_unbound_file(hash):
             except OSError:
                 break  # Directory not empty or cannot be removed
 
-        file_helper.delete_file_entry(hash)
         file_to_delete.delete()
     except Exception as e:
         print(f"Error while deleting protocol file or directory: {e}")
 
 def delete_link(project_id, model_name, name, type):
+    user = user_helper.get_current_user()
+    link_type = parse_link_type(type)
     query = data.project_model_query(project_id, model_name)
-    query['type'] = type
+    query['type'] = link_type
     query['name'] = name
-    link_to_delete = FileLink.objects(project_id=project_id, model_name=model_name, name=name).first()
+    link_to_delete = FileLink.objects(**query).first()
     if not link_to_delete:
         raise NotFound(description=f"Link {name} not found for {model_name} of {project_id}")
     
     hash = link_to_delete.hash
+    previous_state = link_to_delete.to_mongo().to_dict()
     link_to_delete.delete()
+    create_audit_log(
+        user=user.name,
+        action=Actions.DELETE,
+        document_type=DocumentTypes.FILE_LINK,
+        document_id=hash,
+        project_id=project_id,
+        previous_object=previous_state
+    )
     #handle protocol_storage
     delete_unbound_file(hash)
 

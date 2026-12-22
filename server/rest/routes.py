@@ -54,12 +54,10 @@ def initialize_routes(api):
         (model_controller.EditModelFieldDescriptionApi, '/projects/<project_id>/models/<model_name>/fields/<field_key>/description'),
         (lookup_controller.LookupModelDataApi, '/projects/<project_id>/models/<model_name>/lookup'),
         (stats_controller.ModelStatsApi, '/projects/<project_id>/models/<model_name>/stats/<field>'),
-        (records_controller.ModelByProjectStatsApi, '/projects/<project_id>/<model>/stats/<field>'),
     ]
 
     ## RECORDS
     record_routes = [
-        (records_controller.ItemsApi, '/records'),
         (stats_controller.RecordStatsApi, '/records/stats/<field>'),
         (records_controller.ItemsByProjectModelApi, '/projects/<project_id>/models/<model_name>/records'),
         (upload_controller.TsvUploadApi, '/projects/<project_id>/models/<model_name>/records/upload'),

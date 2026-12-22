@@ -1,16 +1,12 @@
-from db.models import ResearchItem,ResearchModel,ResearchProject
-from werkzeug.exceptions import BadRequest, NotFound, Conflict, Unauthorized
+from db.models import ResearchItem,ResearchModel
+from collections.abc import Mapping
+from werkzeug.exceptions import BadRequest, NotFound, Conflict
 from mongoengine.queryset.visitor import Q
 from helpers import data,filter,schema, user as user_helper
-from ..project import projects_service
-from ..audit.audit_service import create_audit_log
+from ..audit.audit_service import create_audit_log, create_audit_logs
 from db.enums import Actions, DocumentTypes
 
 DEFAULT_FIELDS = ['project_id', 'model_name', 'item_id', 'reference_id']
-
-def check_project_exists(project_id):
-    if not ResearchProject.objects(project_id=project_id).first():
-        raise NotFound(description=f"{project_id} not found")
 
 def get_model(project_id, model_name):
     model = ResearchModel.objects(project_id=project_id, name= model_name).first()
@@ -18,20 +14,49 @@ def get_model(project_id, model_name):
         raise NotFound(description=f"Model {model_name} not found for project {project_id}")
     return model
 
+# keys owned by the server: a client can never set them on a record
+RESERVED_KEYS = {'project_id', 'model_name', 'item_id', 'created_by', 'created', 'id', 'pk', '_id', '_cls'}
+
+def clean_record_data(data):
+    """Plain dict of the client's field values, without server-owned keys.
+
+    Operator-looking keys (set__x, $x, a.b) are rejected: they would be read as mongoengine/Mongo operators.
+    """
+    if not isinstance(data, Mapping):
+        raise BadRequest(description="A JSON object (or form) with the record fields is required")
+    cleaned = {k: data[k] for k in data if k not in RESERVED_KEYS}
+    bad = [k for k in cleaned if not isinstance(k, str) or '__' in k or k.startswith('$') or '.' in k]
+    if bad:
+        raise BadRequest(description=f"Invalid field name(s): {', '.join(map(str, bad))}")
+    return cleaned
+
+def delete_records_with_audit(items, user, project_id):
+    """Write one DELETE audit row per record (bulk insert), then delete the queryset. Returns the count."""
+    docs = list(items)
+    create_audit_logs(
+        dict(user=user.name, action=Actions.DELETE, document_type=DocumentTypes.RECORD, document_id=doc.item_id,
+             project_id=project_id, previous_object=doc.to_mongo().to_dict())
+        for doc in docs
+    )
+    items.delete()
+    return len(docs)
+
+def delete_descendant_records(project_id, model_name, item_ids, user):
+    """Delete (with audit) the records of every model that, transitively, references `item_ids` of `model_name`."""
+    queue = [(model_name, list(item_ids))]
+    while queue:
+        parent_model, ids = queue.pop()
+        for child_model in ResearchModel.objects(project_id=project_id, reference_model=parent_model).scalar('name'):
+            children = ResearchItem.objects(project_id=project_id, model_name=child_model, reference_id__in=ids)
+            child_ids = list(children.scalar('item_id'))
+            if child_ids:
+                delete_records_with_audit(children, user, project_id)
+                queue.append((child_model, child_ids))
+
 def delete_items(project_id, model_name):
     user = user_helper.get_current_user()
     items = ResearchItem.objects(project_id=project_id, model_name=model_name)
-    for item in items:
-        create_audit_log(
-            user=user.name,
-            action=Actions.DELETE,
-            document_type=DocumentTypes.RECORD,
-            document_id=item.item_id,
-            project_id=project_id,
-            previous_object=item.to_mongo().to_dict()
-        )
-    count = items.count()
-    items.delete()
+    count = delete_records_with_audit(items, user, project_id)
     return f"A total of {count} records deleted!"
 
 def get_items(args):
@@ -42,7 +67,7 @@ def get_items(args):
         q_query = None
         
         if filter:
-            q_query =(Q(item_id__icontains=filter) | Q(item_id__iexact=filter))
+            q_query =Q(item_id__icontains=filter)
 
         limit, offset = data.get_pagination(args)     
         
@@ -52,14 +77,7 @@ def get_items(args):
         
         selected_fields = args.pop('fields', None)
 
-        query, q_query = data.create_query(args, q_query)
-        items = ResearchItem.objects(**query)
-        if q_query:
-            items = items.filter(q_query)
-
-        if sort_column and sort_order:
-            sort = '-' + sort_column if sort_order == 'desc' else sort_column
-            items = items.order_by(sort)
+        items, query = data.query_documents(ResearchItem, args, q_query, sort_column, sort_order)
 
         # Extract project_id and model_name from query or args for TSV generation
         project_id = query.get('project_id') or args.get('project_id')
@@ -99,19 +117,21 @@ def get_item(project_id, model_name, item_id):
 def create_item(project_id, model_name, data):
     user = user_helper.get_current_user()
     model = get_model(project_id, model_name)
+    reference_id_in_body = data.get('reference_id') if isinstance(data, Mapping) else None
+    data = clean_record_data(data)
+    data.pop('reference_id', None)  # only the validated parent id below may set it
     reference_id = None
     inherit_from_ref_model = model.inherit_reference_id
     id_fields = model.id_format
 
     if model.reference_model:
         ## check reference id field and related record exist
-        reference_id = data.get('reference_id')
-        print(reference_id, model.reference_model)
+        reference_id = reference_id_in_body
         if not reference_id:
-            raise BadRequest(description=f"reference_id field is mandatory and must point to an item_id of {model.referce_model}")
+            raise BadRequest(description=f"reference_id field is mandatory and must point to an item_id of {model.reference_model}")
         ref_item = ResearchItem.objects(project_id=project_id, model_name=model.reference_model, item_id=reference_id).first()
         if not ref_item:
-            raise NotFound(description=f"{item_id} not found")
+            raise NotFound(description=f"{reference_id} not found in {model.reference_model}")
 
 
     item_id = schema.create_item_id(id_fields, data, reference_id, inherit_from_ref_model)
@@ -131,13 +151,16 @@ def create_item(project_id, model_name, data):
         raise BadRequest(description=f"{'; '.join(evaluation_errors)}")
         # Helper function to handle shared logic
 
+    # server-owned values go last so the request body can never override them
     item_to_save={
+        **data,
         "item_id":item_id,
         "model_name":model_name,
         "created_by":user.name,
         "project_id":project_id,
-        **data
     }
+    if reference_id:
+        item_to_save["reference_id"] = reference_id
 
     try: 
         item = ResearchItem(**item_to_save)
@@ -161,16 +184,26 @@ def create_item(project_id, model_name, data):
 
 def update_item(project_id, model_name, item_id, data):
     user = user_helper.get_current_user()
-    check_project_exists(project_id)
-
-    model = get_model(project_id, model_name)
+    model = get_model(project_id, model_name)  # also proves the project/model pair exists
 
     item = ResearchItem.objects(project_id=project_id, model_name=model_name, item_id=item_id).first()
     if not item:
         raise NotFound(description=f"{model_name}: {item_id} not found")
+
+    data = clean_record_data(data)
+    data.pop('reference_id', None)  # the parent of a record cannot be changed
     
+    if not data:
+        raise BadRequest(description="No updatable fields in the request")
+
     if any([key for key in data if key in model.id_format]):
         raise BadRequest(description=f"This fields {','.join(model.id_format)} cannot be changed")
+
+    # a required field may not be blanked (evaluate_model_fields skips empty values)
+    blanked = [f.get('key') for f in model.fields if f.get('required') and f.get('key') in data
+               and data[f.get('key')] in [None, '', [], {}]]
+    if blanked:
+        raise BadRequest(description=f"{', '.join(blanked)} is/are mandatory")
 
     evaluation_errors = filter.evaluate_model_fields(model.fields, data)
     if evaluation_errors:
@@ -180,9 +213,7 @@ def update_item(project_id, model_name, item_id, data):
     previous_state = item.to_mongo().to_dict()
     
     item.update(**data)
-    
-    # Get updated item for audit log
-    updated_item = ResearchItem.objects(project_id=project_id, model_name=model_name, item_id=item_id).first()
+    item.reload()
     
     # Create audit log
     create_audit_log(
@@ -192,11 +223,11 @@ def update_item(project_id, model_name, item_id, data):
         document_id=item_id,
         project_id=project_id,
         previous_object=previous_state,
-        new_object=updated_item.to_mongo().to_dict(),
+        new_object=item.to_mongo().to_dict(),
         changes=data
     )
     
-    return f"{model}: {item_id} successfully updated"
+    return f"{model_name}: {item_id} successfully updated"
 
 
 
@@ -209,8 +240,8 @@ def delete_item(project_id, model_name, item_id):
     # Store item data for audit log
     item_data = item_to_delete.to_mongo().to_dict()
     
-    ##delete related records too
-    ResearchItem.objects(project_id=project_id, reference_id=item_id).delete()
+    ##delete the records of every model that references this one (children, grandchildren...), audited
+    delete_descendant_records(project_id, model_name, [item_id], user)
 
     item_to_delete.delete()
     
@@ -225,32 +256,3 @@ def delete_item(project_id, model_name, item_id):
     )
 
     return f"{model_name}: {item_id} successfully deleted"
-
-#TODO: ADD QUERY
-def get_model_field_stats(project_id, model_name, field):
-
-    #check if project exists
-    projects_service.get_project(project_id)
-
-    #retrieve db model
-    pipeline = [
-            {
-                "$project": {
-                    "field_value": {
-                        "$ifNull": [f"${field}", "No Value"]
-                    }
-                }
-            },
-            {"$unwind": "$field_value"},
-            {
-                "$group": {
-                    "_id": "$field_value",
-                    "count": {"$sum": 1}
-                }
-            },
-        ]
-    response = {
-        doc["_id"]: doc["count"]
-        for doc in ResearchItem.objects(project=project_id, model_name=model_name).aggregate(pipeline)
-    }
-    return response

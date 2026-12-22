@@ -1,9 +1,12 @@
-from db.models import ResearchModel, ResearchProject,ResearchItem,FileLink,File
+from db.models import ResearchModel, ResearchProject,ResearchItem,FileLink
 from mongoengine.queryset.visitor import Q
 from werkzeug.exceptions import NotFound,Conflict,BadRequest
+from collections.abc import Mapping
 from ..links import link_service
 from helpers import schema, data as data_helper, user as user_helper
-from ..audit.audit_service import create_audit_log
+from ..audit.audit_service import create_audit_log, create_audit_logs
+from ..record import records_service
+from ..lookup import lookup_service
 from db.enums import Actions, DocumentTypes
 
 def get_related_project(project_id):
@@ -16,18 +19,9 @@ def get_models(args):
     query = {**args}
     limit, offset = data_helper.get_pagination(query)
     sort_column, sort_order = data_helper.get_sort(query)
-    format = args.pop('format', 'json')
-    selected_fields = args.pop('fields', None)
-    q_query = None
-    query_set, q_query = data_helper.create_query(query, q_query)
-    items = ResearchModel.objects(**query_set)
-
-    if q_query:
-        items = items.filter(q_query)
-
-    if sort_column and sort_order:
-        sort = '-' + sort_column if sort_order == 'desc' else sort_column
-        items = items.order_by(sort)
+    format = query.pop('format', 'json')
+    selected_fields = query.pop('fields', None)
+    items, _ = data_helper.query_documents(ResearchModel, query, None, sort_column, sort_order)
 
     if selected_fields:
         selected_fields = selected_fields.split(',')
@@ -38,18 +32,17 @@ def get_models(args):
 
 def get_records_count_of_related_models(project_id, model_name):
     get_project_model(project_id, model_name)
-    related_models = ResearchModel.objects(reference_model=model_name).scalar('name')
-    counts = dict()
-    for related_model in related_models:
-        counts[related_model] = ResearchItem.objects(project_id=project_id, model_name=related_model).count()
-    return counts
+    related_models = list(ResearchModel.objects(project_id=project_id, reference_model=model_name).scalar('name'))
+    counts = lookup_service.count_by(
+        ResearchItem.objects(project_id=project_id, model_name__in=related_models), "model_name")
+    return {related_model: counts.get(related_model, 0) for related_model in related_models}
 
 def update_field_description(project_id, model_name, field_key, payload):
     user = user_helper.get_current_user()
     model = get_project_model(project_id, model_name)
 
-    field = next((f for f in model.fields if f.key == field_key), None)
-    if field:
+    field = next((f for f in model.fields if f.get('key') == field_key), None)
+    if not field:
         raise NotFound(description=f"{field_key} is not present in {model_name}")
     previous_state = model.to_mongo().to_dict()
     field['description'] = payload.get('description')
@@ -73,7 +66,7 @@ def get_project_models(project_id, filter=None,  limit=20, offset=0):
     offset=int(offset)
     models = ResearchModel.objects(project_id=project_id).exclude('id')
     if filter:
-        models= models.filter((Q(name__icontains=filter) | Q(name__iexact=filter)))
+        models= models.filter(Q(name__icontains=filter))
     return models.count(), list(models.skip(offset).limit(limit).as_pymongo())
 
 def get_project_model(project_id, name):
@@ -82,15 +75,25 @@ def get_project_model(project_id, name):
         raise NotFound(description=f"Model {name} for project {project_id} not found")
     return model
 
+def clean_model_payload(project_id, data):
+    """Plain dict with only the client-writable model keys; a foreign `project_id` is refused."""
+    if not isinstance(data, Mapping):
+        raise BadRequest(description="A JSON object with the model definition is required")
+    if data.get('project_id') not in (None, project_id):
+        raise BadRequest(description="project_id cannot be set in the request body")
+    return {k: data[k] for k in data if k in schema.MODEL_FIELDS}
+
 def create_model(project_id, data):
     ## create new model
     user = user_helper.get_current_user()
-    project = get_related_project(project_id)
+    get_related_project(project_id)
+    data = clean_model_payload(project_id, data)
     name = data.get('name')
-    if not name:
+    if not name or not isinstance(name, str) or not name.strip():
         raise BadRequest(description=f"Name is mandatory")
     
     name = name.strip()
+    data['name'] = name
     #check model doesnt exist
     existing_model = ResearchModel.objects(project_id=project_id, name=name).first()
     if existing_model:
@@ -138,14 +141,14 @@ def delete_model(project_id, model_name):
     model_data = model.to_mongo().to_dict()
     
     ##delete ref_models and related data
-    delete_model_related_data(project_id, model_name)
+    delete_model_related_data(project_id, model_name, user)
     
     ref_models = ResearchModel.objects(project_id=project_id,reference_model=model_name)
     ref_models_names = []
     for ref_model in ref_models:
         name = ref_model.name
         ref_models_names.append(name)
-        delete_model_related_data(project_id, name)
+        delete_model_related_data(project_id, name, user)
         create_audit_log(
             user=user.name,
             action=Actions.DELETE,
@@ -171,37 +174,23 @@ def delete_model(project_id, model_name):
     
     return dict(message=f"{model_name} deleted, related models {' ,'.join(ref_models_names)}")
 
-def delete_model_related_data(project_id, model_name):
-    user = user_helper.get_current_user()
+def delete_model_related_data(project_id, model_name, user=None):
+    user = user or user_helper.get_current_user()
     query=data_helper.project_model_query(project_id, model_name)
     links = FileLink.objects(**query)
-    for link in links:
-        create_audit_log(
-            user=user.name,
-            action=Actions.DELETE,
-            document_type=DocumentTypes.FILE_LINK,
-            document_id=link.hash,
-            project_id=project_id,
-            previous_object=link.to_mongo().to_dict()
-        )   
-    hashes = links.scalar('hash')
-    
+    # evaluate before links.delete(): scalar() is lazy and would come back empty afterwards
+    link_docs = list(links)
+    hashes = {link.hash for link in link_docs}
+    create_audit_logs(
+        dict(user=user.name, action=Actions.DELETE, document_type=DocumentTypes.FILE_LINK, document_id=link.hash,
+             project_id=project_id, previous_object=link.to_mongo().to_dict())
+        for link in link_docs
+    )
     links.delete()
-    files = File.objects(hash__in=list(hashes))
-    for file in files:
-        link_service.delete_unbound_file(file.hash)
+    for file_hash in hashes:
+        link_service.delete_unbound_file(file_hash)
 
-    items = ResearchItem.objects(**query)
-    for item in items:
-        create_audit_log(
-            user=user.name,
-            action=Actions.DELETE,
-            document_type=DocumentTypes.RECORD,
-            document_id=item.item_id,
-            project_id=project_id,
-            previous_object=item.to_mongo().to_dict()
-        )
-    items.delete()
+    records_service.delete_records_with_audit(ResearchItem.objects(**query), user, project_id)
 
 def update_model(project_id, model_name, data):
     """
@@ -209,14 +198,21 @@ def update_model(project_id, model_name, data):
     """
     user = user_helper.get_current_user()
     model = get_project_model(project_id, model_name)
+    data = clean_model_payload(project_id, data)
     
     # Store previous state for audit log
     previous_state = model.to_mongo().to_dict()
-    
-    new_name = data.get('name', '').strip() if data.get('name') else None
+
+    new_name = None
+    if 'name' in data:
+        new_name = data['name'].strip() if isinstance(data['name'], str) else ''
+        if not new_name:
+            raise BadRequest(description="Name cannot be blank")
+        data['name'] = new_name
+    renamed = bool(new_name) and new_name != model_name
 
     # If name is being updated, check for conflicts
-    if new_name and new_name != model_name:
+    if renamed:
         existing_model = ResearchModel.objects(project_id=project_id, name=new_name).first()
         if existing_model:
             raise Conflict(description=f"A model with name {new_name} already exists for project {project_id}")
@@ -228,9 +224,10 @@ def update_model(project_id, model_name, data):
         if not reference_model:
             raise BadRequest(description=f"The reference model {ref_model} does not exist in {project_id}")
 
-    # Validate schema if fields are being updated
+    # Validate schema if fields are being updated (against the stored value of the key that is not sent)
     if 'fields' in data or 'id_format' in data:
-        errors = schema.validate_model(data)
+        errors = schema.validate_model({'fields': data.get('fields', model.fields),
+                                        'id_format': data.get('id_format', model.id_format)})
         if errors:
             raise BadRequest(description=f"{'; '.join(errors)}")
 
@@ -246,16 +243,16 @@ def update_model(project_id, model_name, data):
                 if 'id_format' in data and field.get('key') in id_format_fields:
                     field['required'] = True
 
-    # Update the model with new data
+    # Update the model with new data (only the whitelisted keys are in `data`)
     for key, value in data.items():
-        if hasattr(model, key):
-            setattr(model, key, value)
+        setattr(model, key, value)
         
     try:
         model.save()
-        ResearchItem.objects(project_id=project_id, model_name=model_name).update(set__model_name=new_name)
-        # If name was updated, update all models that reference this one
-        if new_name and new_name != model_name:
+        # on a rename, everything that points at the model by name follows it
+        if renamed:
+            ResearchItem.objects(project_id=project_id, model_name=model_name).update(set__model_name=new_name)
+            FileLink.objects(project_id=project_id, model_name=model_name).update(set__model_name=new_name)
             ResearchModel.objects(
                 project_id=project_id,
                 reference_model=model_name

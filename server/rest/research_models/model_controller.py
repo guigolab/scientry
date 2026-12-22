@@ -5,15 +5,18 @@ from . import model_service
 from flask_jwt_extended import jwt_required
 from wrappers import project_access
 from helpers import data as data_helper
+from helpers.access import scope_args_to_user
+from helpers.user import get_current_user
 
 class ModelsApi(Resource):
     @jwt_required()
     def get(self):
-        response, mimetype= model_service.get_models(request.args)
+        response, mimetype= model_service.get_models(scope_args_to_user(request.args, get_current_user()))
         return Response(response, mimetype=mimetype, status=200)
     
 class ProjectModelsApi(Resource):
     @jwt_required()
+    @project_access.project_access_required()
     def get(self, project_id):
         total, data = model_service.get_project_models(project_id, **request.args)
         json_resp = dict(total=total,data=data)
@@ -36,6 +39,7 @@ class EditModelFieldDescriptionApi(Resource):
 
 class ProjectModelApi(Resource):
     @jwt_required()
+    @project_access.project_access_required()
     def get(self, project_id, model_name):
         project = model_service.get_project_model(project_id, model_name)
         return Response(data_helper.dump_json(project.to_mongo().to_dict()), mimetype="application/json", status=200)
@@ -55,6 +59,8 @@ class ProjectModelApi(Resource):
 
 
 class RelatedModelRecordCount(Resource):
+    @jwt_required()
+    @project_access.project_access_required()
     def get(self, project_id, model_name):
         resp = model_service.get_records_count_of_related_models(project_id, model_name)
         return Response(json.dumps(resp), mimetype="application/json", status=201)

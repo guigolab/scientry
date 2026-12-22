@@ -5,24 +5,33 @@ from . import projects_service
 from flask_jwt_extended import jwt_required
 from wrappers import project_access, project_manager
 from helpers import data as data_helper
+from helpers.user import get_current_user
+from db.enums import Roles
 
 class ResearchProjectsApi(Resource):
     @jwt_required()
     def get(self):
-        total, data = projects_service.get_projects(**request.args)
+        user = get_current_user()
+        # non-admins only see the projects they belong to
+        project_ids = None if user.role == Roles.ADMIN else list(user.projects)
+        total, data = projects_service.get_projects(**{**request.args, 'project_ids': project_ids})
         json_resp = dict(total=total,data=data)
         return Response(data_helper.dump_json(json_resp), mimetype="application/json", status=200)
     
     @jwt_required()
     @project_manager.project_manager_required()
     def post(self):
-        data = request.json if request.is_json else request.form
-        format = 'yaml' if request.headers['Content-Type'] == 'application/x-yaml' else 'json'
+        format = 'yaml' if request.mimetype in ('application/x-yaml', 'application/yaml', 'text/yaml') else 'json'
+        if format == 'yaml':
+            data = request.get_data(as_text=True)
+        else:
+            data = request.json if request.is_json else request.form
         message = projects_service.create_project(data, format)
         return Response(json.dumps(message), mimetype="application/json", status=201)
     
 class ResearchProjectApi(Resource):
     @jwt_required()
+    @project_access.project_access_required()
     def get(self, project_id):
         project = projects_service.get_project(project_id)
         return Response(data_helper.dump_json(project.to_mongo().to_dict()), mimetype="application/json", status=200)
@@ -42,6 +51,9 @@ class UnarchiveResearchProjectApi(Resource):
         return Response(data_helper.dump_json(resp), mimetype="application/json", status=200)
 
 class ResearchProjectSchema(Resource):
+    @jwt_required()
+    @project_access.project_access_required()
     def get(self, project_id):
         response = projects_service.get_project_schema(project_id)
         return Response(data_helper.dump_json(response), mimetype="application/json", status=200)
+

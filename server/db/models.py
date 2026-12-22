@@ -2,22 +2,12 @@ from datetime import datetime
 from .enums import Roles, Actions, LinkType, DocumentTypes
 import mongoengine as db
 
-def handler(event):
-    """Signal decorator to allow use of callback functions as class decorators."""
-    def decorator(fn):
-        def apply(cls):
-            event.connect(fn, sender=cls)
-            return cls
-        fn.apply = apply
-        return fn
-    return decorator
-
 class ResearchProject(db.Document):
     project_id = db.StringField(required=True, unique=True)
     name = db.StringField(required=True)
     description = db.StringField()
     version = db.StringField(required=True)
-    created = db.DateTimeField(default=datetime.now())
+    created = db.DateTimeField(default=datetime.now)
     archived = db.BooleanField(default=False)
     created_by = db.StringField()
     meta = {
@@ -35,7 +25,7 @@ class ResearchProject(db.Document):
     }
 
 class ResearchModel(db.Document):
-    created = db.DateTimeField(default=datetime.now())
+    created = db.DateTimeField(default=datetime.now)
     project_id = db.StringField(required=True)
     name = db.StringField(required=True)
     fields = db.ListField(db.DictField())
@@ -57,7 +47,7 @@ class ResearchModel(db.Document):
     }
 
 class ResearchItem(db.DynamicDocument):
-    created = db.DateTimeField(default=datetime.now())
+    created = db.DateTimeField(default=datetime.now)
     item_id = db.StringField(required=True)
     model_name = db.StringField(required=True) #ref to research model
     reference_id = db.StringField()
@@ -82,7 +72,7 @@ class File(db.Document):
     extension = db.StringField(required=True)
     content_type = db.StringField()
     path = db.StringField(required=True)
-    created = db.DateTimeField(default=datetime.now())
+    created = db.DateTimeField(default=datetime.now)
     meta = {
         'indexes': [
             'hash',
@@ -97,7 +87,7 @@ class FileLink(db.DynamicDocument):
     name = db.StringField(required=True)
     extension = db.StringField()
     description = db.StringField()
-    created = db.DateTimeField(default=datetime.now())
+    created = db.DateTimeField(default=datetime.now)
     type = db.EnumField(LinkType, required=True)
     created_by = db.StringField()
     meta = {
@@ -113,33 +103,12 @@ class FileLink(db.DynamicDocument):
         ]
     }
 
-class Analysis(db.DynamicDocument):
-    id = db.StringField(required=True,unique=True)
-    experiment = db.StringField(required=True)
-    created = db.DateTimeField(default=datetime.now())
-    user=db.StringField(required=True)
-    project=db.StringField(required=True)
-    files=db.ListField(db.StringField)
-    meta = {
-        'indexes': [
-            'id',
-        ],
-        'strict': False
-    }
-
-class Chart(db.Document):
-    user = db.StringField(required=True)
-    project_id = db.StringField(required=True)
-    model_name = db.StringField(required=True)
-    field= db.StringField(required=True)
-    chart_type = db.StringField()
-
 class User(db.Document):
     name=db.StringField(unique=True,required=True)
     password=db.StringField(required=True)
     role=db.EnumField(Roles, required=True)
     projects = db.ListField(db.StringField())
-    created = db.DateTimeField(default=datetime.now())
+    created = db.DateTimeField(default=datetime.now)
     avatar = db.StringField()
 
 class AuditLog(db.Document):

@@ -3,7 +3,9 @@ from werkzeug.exceptions import BadRequest, NotFound
 from mongoengine.errors import NotUniqueError
 from helpers import filter, user as user_helper, schema as schema_helper
 from helpers.tsv import generate_tsv_dict_reader
-from ..audit.audit_service import create_audit_log
+from ..record.records_service import RESERVED_KEYS
+from ..audit.audit_service import create_audit_logs
+from itertools import islice
 from db.enums import Actions, DocumentTypes
 import json
     
@@ -24,24 +26,36 @@ def upload_tsv(project_id,model_name, tsv, data):
     if not serialized_map:
         raise BadRequest(description=f"map field is mandatory")
 
-    mapper = {k.strip():v.strip() for k,v in json.loads(serialized_map).items() if v}
+    try:
+        parsed_map = json.loads(serialized_map)
+    except ValueError:
+        raise BadRequest(description="map must be a JSON object of record field -> TSV column")
+    if not isinstance(parsed_map, dict):
+        raise BadRequest(description="map must be a JSON object of record field -> TSV column")
+    mapper = {k.strip():v.strip() for k,v in parsed_map.items() if v and isinstance(v, str)}
+    # server-owned fields (project, model, id, author...) and operator-looking names cannot be mapped
+    forbidden = [k for k in mapper if k in RESERVED_KEYS or k == 'reference_id' or '__' in k or k.startswith('$') or '.' in k]
+    if forbidden:
+        raise BadRequest(description=f"These fields cannot be set from a TSV: {', '.join(forbidden)}")
 
     serialized_reference_fields = data.get('referenceFields')
 
     if model.reference_model and not serialized_reference_fields:
         raise BadRequest(description=f"referenceFields field is mandatory for this model")
     
-    reference_fields = [f.strip() for f in json.loads(serialized_reference_fields)]
+    try:
+        parsed_reference_fields = json.loads(serialized_reference_fields) if serialized_reference_fields else []
+    except ValueError:
+        parsed_reference_fields = None
+    if not isinstance(parsed_reference_fields, list) or not all(isinstance(f, str) for f in parsed_reference_fields):
+        raise BadRequest(description="referenceFields must be a JSON list of column names")
+    reference_fields = [f.strip() for f in parsed_reference_fields]
 
     behaviour = data.get('behaviour', 'SKIP')
 
     validate_fields(mapper.keys(), model)
 
     return process_records(tsv, mapper, model, reference_fields, project_id, behaviour, user.name)
-
-
-def create_model_id(id_fields, data):
-    return '_'.join(str(data.get(attr)) for attr in id_fields)
 
 
 def get_project(project_id):
@@ -52,8 +66,16 @@ def get_project(project_id):
     return project
 
 
+CHUNK_SIZE = 500
+
 def process_records(tsv, map, model, reference_columns, project_id, behaviour, username):
-    saved_items = []
+    """Import the rows of a TSV into `model`, `CHUNK_SIZE` rows per database round trip.
+
+    Row semantics are unchanged: rows are validated in file order, a bad row aborts the import with
+    "Row N: ..." after every earlier row has been written, repeated ids in the file collapse into the
+    first one, and ids that already exist are skipped (SKIP) or updated once (UPDATE).
+    """
+    saved_count = 0
     skipped_items = set()
     updated_items = set()
     id_fields = model.id_format
@@ -62,90 +84,138 @@ def process_records(tsv, map, model, reference_columns, project_id, behaviour, u
     inherit_reference_id = model.inherit_reference_id
     model_name = model.name
     id_set = set()
+    known_references = set()   # parent ids already seen to exist (only filled for child models)
     tsvreader = generate_tsv_dict_reader(tsv)
+    missing_columns = [c for c in reference_columns if c.strip() not in (tsvreader.fieldnames or [])]
+    if missing_columns:
+        raise BadRequest(description=f"Reference column(s) not found in the file: {', '.join(missing_columns)}")
 
-    for idx, row in enumerate(tsvreader):
-        #skip empty rows
-        if not any(row.values()):
-            continue
+    pending_inserts = []   # (row index, unsaved document)
+    pending_updates = []   # (row index, item id, changes)
 
-        current_idx = idx + 1
-        item = {k: row[v.strip()] for k,v in map.items() if row.get(v)}
-        
-        reference_id = "_".join([row[ref_col.strip()] for ref_col in reference_columns]) if reference_columns else None
-        if ref_model_name:
-            if not reference_id:
-                raise BadRequest(description=f"Row {current_idx}: reference item id in {', '.join(reference_columns)} not found; Saved Items {len(saved_items)}; Skipped Items {len(skipped_items)}; Updated Items {len(updated_items)}")
-            elif not ResearchItem.objects(project_id=project_id,model_name=ref_model_name, item_id=reference_id).first():
-                raise BadRequest(description=f"Row {current_idx}: reference item {reference_id} not found, create it first; Saved Items {len(saved_items)}; Skipped Items {len(skipped_items)}; Updated Items {len(updated_items)}")
-        
-        item_id = schema_helper.create_item_id(id_fields, item, reference_id, inherit_reference_id)
-        if not item_id:
-            raise BadRequest(description=f"Row {current_idx}: Unable to generate ID; Saved Items {len(saved_items)}; Skipped Items {len(skipped_items)}; Updated Items {len(updated_items)}")
-
-        if item_id in id_set:
-            continue  # Skip repeated objects
-
-        validate_item(item, model_fields, current_idx)
-
-        doc_to_save={
-            "project_id":project_id,
-            "model_name":model_name,
-            "reference_id":reference_id,
-            "created_by":username,
-            "item_id":item_id,
-            **item
-        }
-
-        try:
-            item_id = doc_to_save.get('item_id')
-            saved_item = ResearchItem(**doc_to_save).save()
-            saved_items.append(saved_item)
-            id_set.add(item_id)
-            
-            # Create audit log for new record
-            create_audit_log(
-                user=username,
-                action=Actions.CREATE,
-                document_type=DocumentTypes.RECORD,
-                document_id=item_id,
-                project_id=project_id,
-                new_object=saved_item.to_mongo().to_dict(),
-                metadata={'source': 'tsv_upload', 'row_index': current_idx}
+    def flush():
+        """Write the buffered rows (one insert, one audit insert, one fetch for the updates)."""
+        nonlocal saved_count
+        if pending_inserts:
+            docs = [doc for _, doc in pending_inserts]
+            try:
+                ids = ResearchItem.objects.insert(docs, load_bulk=False)
+                for doc, doc_id in zip(docs, ids):
+                    doc.id = doc_id
+                inserted = pending_inserts
+            except NotUniqueError:
+                # somebody else created some of these ids since we looked: fall back to row by row
+                inserted = []
+                for idx, doc in pending_inserts:
+                    try:
+                        doc.save()
+                        inserted.append((idx, doc))
+                    except NotUniqueError:
+                        skipped_items.add(doc.item_id)
+            except Exception as e:
+                raise BadRequest(description=f"Rows {pending_inserts[0][0]}-{pending_inserts[-1][0]}: {e}")
+            saved_count += len(inserted)
+            create_audit_logs(
+                dict(user=username, action=Actions.CREATE, document_type=DocumentTypes.RECORD,
+                     document_id=doc.item_id, project_id=project_id, new_object=doc.to_mongo().to_dict(),
+                     metadata={'source': 'tsv_upload', 'row_index': idx})
+                for idx, doc in inserted
             )
+            pending_inserts.clear()
+        if pending_updates:
+            docs = {d.item_id: d for d in ResearchItem.objects(
+                project_id=project_id, model_name=model_name, item_id__in=[i for _, i, _ in pending_updates])}
+            audit_entries = []
+            for idx, item_id, changes in pending_updates:
+                doc = docs[item_id]
+                previous_state = doc.to_mongo().to_dict()
+                doc.update(**changes)
+                doc.reload()
+                audit_entries.append(dict(
+                    user=username, action=Actions.UPDATE, document_type=DocumentTypes.RECORD,
+                    document_id=item_id, project_id=project_id, previous_object=previous_state,
+                    new_object=doc.to_mongo().to_dict(), changes=changes,
+                    metadata={'source': 'tsv_upload', 'row_index': idx}))
+            create_audit_logs(audit_entries)
+            pending_updates.clear()
 
-        except NotUniqueError:
-            if behaviour == 'UPDATE':
-                if item_id not in updated_items:
-                    item_to_update = ResearchItem.objects(project_id=project_id, model_name=model_name, item_id=item_id).first()
-                    # Store previous state for audit log
-                    previous_state = item_to_update.to_mongo().to_dict()
-                    
-                    item_to_update.update(**item)
-                    updated_items.add(item_id)
-                    
-                    # Get updated item for audit log
-                    updated_item = ResearchItem.objects(project_id=project_id, model_name=model_name, item_id=item_id).first()
-                    
-                    # Create audit log for updated record
-                    create_audit_log(
-                        user=username,
-                        action=Actions.UPDATE,
-                        document_type=DocumentTypes.RECORD,
-                        document_id=item_id,
-                        project_id=project_id,
-                        previous_object=previous_state,
-                        new_object=updated_item.to_mongo().to_dict(),
-                        changes=item,
-                        metadata={'source': 'tsv_upload', 'row_index': current_idx}
-                    )
-            else:
-                skipped_items.add(item_id)
+    def fail(message, with_counts=False):
+        flush()  # rows before the bad one are kept
+        if with_counts:
+            message += f"; Saved Items {saved_count}; Skipped Items {len(skipped_items)}; Updated Items {len(updated_items)}"
+        raise BadRequest(description=message)
 
-        except Exception as e:
-            raise BadRequest(description=f"Row {current_idx}: {e}")
+    rows = enumerate(tsvreader)
+    while True:
+        chunk = list(islice(rows, CHUNK_SIZE))
+        if not chunk:
+            break
 
-    return f'Created: {len(saved_items)}, Skipped: {len(skipped_items)}, Updated: {len(updated_items)}'
+        # pass 1: one query for the parents and one for the ids that already exist, instead of one per row
+        planned = []
+        for idx, row in chunk:
+            if not any(row.values()):   #skip empty rows
+                continue
+            item = {k: row[v] for k,v in map.items() if row.get(v)}
+            reference_id = "_".join([row[ref_col.strip()] for ref_col in reference_columns]) if reference_columns else None
+            planned.append((idx + 1, item, reference_id,
+                            schema_helper.create_item_id(id_fields, item, reference_id, inherit_reference_id)))
+        if ref_model_name:
+            wanted = {r for _, _, r, _ in planned if r} - known_references
+            if wanted:
+                known_references.update(ResearchItem.objects(
+                    project_id=project_id, model_name=ref_model_name, item_id__in=list(wanted)).scalar('item_id'))
+        existing_ids = set(ResearchItem.objects(
+            project_id=project_id, model_name=model_name,
+            item_id__in=[i for _, _, _, i in planned if i]).scalar('item_id'))
+
+        # pass 2: the original row by row rules
+        for current_idx, item, reference_id, item_id in planned:
+            if ref_model_name:
+                if not reference_id:
+                    fail(f"Row {current_idx}: reference item id in {', '.join(reference_columns)} not found", True)
+                elif reference_id not in known_references:
+                    fail(f"Row {current_idx}: reference item {reference_id} not found, create it first", True)
+
+            if not item_id:
+                fail(f"Row {current_idx}: Unable to generate ID", True)
+
+            if item_id in id_set:
+                continue  # Skip repeated objects
+
+            try:
+                validate_item(item, model_fields, current_idx)
+            except BadRequest:
+                flush()
+                raise
+
+            if item_id in existing_ids:
+                if behaviour == 'UPDATE':
+                    if item_id not in updated_items:
+                        pending_updates.append((current_idx, item_id, item))
+                        updated_items.add(item_id)
+                else:
+                    skipped_items.add(item_id)
+                continue
+
+            # server-owned values go last: nothing in the file can override them
+            doc = ResearchItem(**{
+                **item,
+                "project_id":project_id,
+                "model_name":model_name,
+                "reference_id":reference_id,
+                "created_by":username,
+                "item_id":item_id,
+            })
+            try:
+                doc.validate()
+            except Exception as e:
+                fail(f"Row {current_idx}: {e}")
+            pending_inserts.append((current_idx, doc))
+            id_set.add(item_id)
+        flush()
+
+    return f'Created: {saved_count}, Skipped: {len(skipped_items)}, Updated: {len(updated_items)}'
 
 def validate_item(obj, model_fields, row_index):
     """Validates that all required fields are present in the item."""
