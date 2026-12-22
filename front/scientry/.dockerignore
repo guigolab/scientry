@@ -1,0 +1,11 @@
+node_modules
+.next
+.git
+*.md
+e2e
+**/*.test.ts
+**/*.contract.test.ts
+playwright.config.ts
+vitest.config.ts
+Dockerfile
+.dockerignore
