@@ -27,6 +27,9 @@ const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_BASE_PATH: basePath ?? "",
   },
+  // Default proxy timeout is 30 s; long TSV imports / zip downloads need more (old nginx: 3600 s).
+  // Alternative: route /api straight to Flask in production nginx and skip this rewrite.
+  experimental: { proxyTimeout: 3_600_000 },
   // Smaller production images (see front/scientry/Dockerfile).
   ...(process.env.NEXT_OUTPUT === "standalone" ? { output: "standalone" as const } : {}),
   async redirects() {

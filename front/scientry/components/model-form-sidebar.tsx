@@ -23,6 +23,13 @@ import { getRelatedModelsRecordCount } from "@/lib/api"
 import { useModelFormStore } from "@/stores/model-form-store"
 import { useBreakpoints } from "@/hooks/use-breakpoints"
 import { EmptyState } from "@/components/empty-state"
+import {
+  cleanModelForSave,
+  normalizeChoices,
+  referenceReaches,
+  renameIdFormatKey,
+  validateModel,
+} from "@/lib/model-validation"
 
 const initAttribute: ResearchFilter = {
   type: "text",
@@ -98,39 +105,29 @@ export function ModelFormSidebar() {
     }
   }, [showOverrideBanner, projectId, model?.name])
 
-  const existingModelNames = useMemo(() => existingModels.map((m) => m.name), [existingModels])
-  const isModelNameUnique = useMemo(() => {
-    if (!formData.name || formData.name.length < 3) return true
-    const originalName = model?.name
-    const namesToCheck = originalName
-      ? existingModelNames.filter((n) => n !== originalName)
-      : existingModelNames
-    return !namesToCheck.includes(formData.name)
-  }, [formData.name, existingModelNames, model])
+  const errors = useMemo(
+    () => validateModel(formData, existingModels, model?.name),
+    [formData, existingModels, model?.name]
+  )
 
   const hasUnnamedAttributes = useMemo(
     () => formData.fields.some((f) => !f.key || f.key.trim() === ""),
     [formData.fields]
   )
 
-  const hasSelectWithoutOptions = useMemo(
-    () => formData.fields.some((f) => f.type === "select" && (!f.choices || f.choices.length === 0)),
-    [formData.fields]
+  const isFormValid = errors.summary.length === 0
+
+  // A model whose reference chain leads back to this one would create a cycle.
+  const referenceOptions = useMemo(
+    () =>
+      existingModels.filter(
+        (m) => m.name !== model?.name && !(model?.name && referenceReaches(m.name, model.name, existingModels))
+      ),
+    [existingModels, model?.name]
   )
 
-  const isFormValid = useMemo(() => {
-    return (
-      formData.name.length >= 3 &&
-      isModelNameUnique &&
-      formData.fields.length > 0 &&
-      !hasUnnamedAttributes &&
-      !hasSelectWithoutOptions &&
-      formData.id_format.length > 0
-    )
-  }, [formData, isModelNameUnique, hasUnnamedAttributes, hasSelectWithoutOptions])
-
   const availableAttributes = useMemo(
-    () => formData.fields.map((f) => f.key).filter(Boolean) as string[],
+    () => [...new Set(formData.fields.map((f) => f.key).filter(Boolean))] as string[],
     [formData.fields]
   )
 
@@ -182,8 +179,12 @@ export function ModelFormSidebar() {
     }
     setFormData((prev) => {
       const updatedFields = [...prev.fields]
+      const oldKey = updatedFields[index].key
       updatedFields[index] = { ...updatedFields[index], ...field }
-      return { ...prev, fields: updatedFields }
+      // Renaming a ticked identifier attribute must keep id_format pointing at it.
+      const id_format =
+        field.key === undefined ? prev.id_format : renameIdFormatKey(prev.id_format, oldKey, field.key)
+      return { ...prev, fields: updatedFields, id_format }
     })
   }
 
@@ -226,13 +227,7 @@ export function ModelFormSidebar() {
   const handleSubmit = async () => {
     if (!isFormValid || !onSaveCallback) return
 
-    const cleanedModel: ResearchModel = {
-      ...formData,
-      fields: formData.fields.map(({ fromTSV: _fromTSV, tsvKey: _tsvKey, ...rest }) => ({
-        ...rest,
-        choices: rest.type === "select" && rest.choices ? rest.choices.filter((c) => c.trim()) : rest.choices,
-      })),
-    }
+    const cleanedModel = cleanModelForSave(formData)
 
     const override = formMode === "standalone-edit-override"
     setSubmitting(true)
@@ -328,17 +323,15 @@ export function ModelFormSidebar() {
                 <Input
                   id="model-name"
                   value={formData.name}
-                  onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value.trim() }))}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
                   placeholder="e.g., Sample, Experiment, Observation"
-                  className={!isModelNameUnique || formData.name.length < 3 ? "border-destructive" : ""}
+                  aria-invalid={Boolean(errors.name)}
+                  className={errors.name ? "border-destructive" : ""}
                 />
-                {formData.name.length > 0 && formData.name.length < 3 && (
-                  <small className="text-destructive">Name must be at least 3 characters</small>
+                {formData.name.length > 0 && errors.name && (
+                  <small className="text-destructive">{errors.name}</small>
                 )}
-                {formData.name.length >= 3 && !isModelNameUnique && (
-                  <small className="text-destructive">This model name already exists in this project</small>
-                )}
-                {model && formData.name !== model.name && (
+                {model && formData.name.trim() !== model.name && (
                   <small className="text-amber-700 dark:text-amber-300">
                     Renaming will update existing records and dependent models&apos; references.
                   </small>
@@ -376,15 +369,14 @@ export function ModelFormSidebar() {
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="__none__">None</SelectItem>
-                      {existingModels
-                        .filter((m) => m.name !== model?.name)
-                        .map((m) => (
-                          <SelectItem key={m.name} value={m.name}>
-                            {m.name}
-                          </SelectItem>
-                        ))}
+                      {referenceOptions.map((m) => (
+                        <SelectItem key={m.name} value={m.name}>
+                          {m.name}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
+                  {errors.reference && <small className="text-destructive">{errors.reference}</small>}
                 </div>
               )}
 
@@ -452,7 +444,7 @@ export function ModelFormSidebar() {
                 </div>
               ) : (
                 formData.fields.map((attr, index) => (
-                  <Card key={index} className={!attr.key || attr.key.trim() === "" ? "border-destructive" : ""}>
+                  <Card key={index} className={Object.values(errors.fields[index] ?? {}).some(Boolean) ? "border-destructive" : ""}>
                     <CardHeader>
                       <div className="flex items-center justify-between">
                         <CardTitle className="text-sm">ATTRIBUTE {index + 1}</CardTitle>
@@ -460,6 +452,7 @@ export function ModelFormSidebar() {
                           variant="ghost"
                           size="icon"
                           onClick={() => handleDeleteAttribute(index)}
+                          aria-label={`Delete attribute ${index + 1}`}
                           disabled={isControlledMode}
                           type="button"
                         >
@@ -469,14 +462,19 @@ export function ModelFormSidebar() {
                     </CardHeader>
                     <CardContent className="space-y-4">
                       <div className="space-y-2">
-                        <Label>Attribute Name</Label>
+                        <Label htmlFor={`attr-key-${index}`}>Attribute Name</Label>
                         <Input
+                          id={`attr-key-${index}`}
                           value={attr.key}
                           onChange={(e) => handleAttributeChange(index, { key: e.target.value })}
                           placeholder="Enter attribute name"
                           disabled={isControlledMode}
-                          className={!attr.key || attr.key.trim() === "" ? "border-destructive" : ""}
+                          aria-invalid={Boolean(errors.fields[index]?.key)}
+                          className={errors.fields[index]?.key ? "border-destructive" : ""}
                         />
+                        {errors.fields[index]?.key && (
+                          <small className="text-destructive">{errors.fields[index].key}</small>
+                        )}
                       </div>
 
                       <div className="grid grid-cols-2 gap-4">
@@ -556,17 +554,15 @@ export function ModelFormSidebar() {
                           <Textarea
                             value={attr.choices?.join("\n") || ""}
                             disabled={isControlledMode}
-                            onChange={(e) =>
-                              handleAttributeChange(index, {
-                                choices: e.target.value.split("\n").filter((c) => c.trim()),
-                              })
-                            }
+                            // Keep raw lines while typing (blank lines included); normalise on blur/submit.
+                            onChange={(e) => handleAttributeChange(index, { choices: e.target.value.split("\n") })}
+                            onBlur={() => handleAttributeChange(index, { choices: normalizeChoices(attr.choices) })}
                             placeholder={"Option 1\nOption 2\nOption 3"}
                             rows={5}
-                            className={!attr.choices || attr.choices.length === 0 ? "border-destructive" : ""}
+                            className={errors.fields[index]?.choices ? "border-destructive" : ""}
                           />
-                          {(!attr.choices || attr.choices.length === 0) && (
-                            <small className="text-destructive">Add at least one option</small>
+                          {errors.fields[index]?.choices && (
+                            <small className="text-destructive">{errors.fields[index].choices}</small>
                           )}
                         </div>
                       )}
@@ -579,7 +575,12 @@ export function ModelFormSidebar() {
                             disabled={isControlledMode}
                             onChange={(e) => handleAttributeChange(index, { regex: e.target.value })}
                             placeholder="e.g., ^[A-Z0-9]+$"
+                            aria-invalid={Boolean(errors.fields[index]?.regex)}
+                            className={errors.fields[index]?.regex ? "border-destructive" : ""}
                           />
+                          {errors.fields[index]?.regex && (
+                            <small className="text-destructive">{errors.fields[index].regex}</small>
+                          )}
                         </div>
                       )}
                     </CardContent>
@@ -641,16 +642,13 @@ export function ModelFormSidebar() {
           )}
 
           {/* Validation Errors */}
-          {(!isFormValid || hasUnnamedAttributes || hasSelectWithoutOptions) && (
-            <div className="p-4 bg-destructive/10 border border-destructive rounded-lg">
+          {!isFormValid && (
+            <div className="p-4 bg-destructive/10 border border-destructive rounded-lg" role="alert">
               <p className="text-sm text-destructive font-semibold mb-2">Please fix the following issues:</p>
               <ul className="text-sm text-destructive list-disc list-inside space-y-1">
-                {formData.name.length < 3 && <li>Model name must be at least 3 characters</li>}
-                {!isModelNameUnique && <li>Model name must be unique</li>}
-                {formData.fields.length === 0 && <li>Add at least one attribute</li>}
-                {hasUnnamedAttributes && <li>All attributes must have a name</li>}
-                {hasSelectWithoutOptions && <li>Select attributes must have at least one option</li>}
-                {formData.id_format.length === 0 && <li>Select at least one attribute for the identifier</li>}
+                {errors.summary.map((msg, i) => (
+                  <li key={i}>{msg}</li>
+                ))}
               </ul>
             </div>
           )}

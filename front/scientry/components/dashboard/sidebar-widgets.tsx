@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { formatRoleLabel } from "@/lib/permissions"
+import { formatTimeAgo } from "@/lib/audit"
 import {
   dashboardProjectsFetcher,
   dashboardProjectsKey,
@@ -17,31 +18,6 @@ import {
   recentAuditLogsFetcher,
   recentAuditLogsKey,
 } from "@/lib/swr-config"
-
-function formatTimeAgo(dateString: string | { $date: string } | undefined): string {
-  if (!dateString) return "N/A"
-  let date: Date
-  try {
-    if (typeof dateString === "object" && dateString !== null && "$date" in dateString) {
-      const timestamp = typeof dateString.$date === "string" ? parseInt(dateString.$date) : dateString.$date
-      date = new Date(timestamp)
-    } else if (typeof dateString === "string") {
-      date = new Date(dateString)
-    } else {
-      return "N/A"
-    }
-  } catch {
-    return "N/A"
-  }
-
-  const now = new Date()
-  const diffInSeconds = Math.floor((now.getTime() - date.getTime()) / 1000)
-
-  if (diffInSeconds < 60) return "Just now"
-  if (diffInSeconds < 3600) return `${Math.floor(diffInSeconds / 60)}m ago`
-  if (diffInSeconds < 86400) return `${Math.floor(diffInSeconds / 3600)}h ago`
-  return `${Math.floor(diffInSeconds / 86400)}d ago`
-}
 
 function getRoleSeverity(role: string): "default" | "secondary" | "destructive" | "outline" {
   const severityMap: Record<string, "default" | "secondary" | "destructive" | "outline"> = {

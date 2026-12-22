@@ -144,6 +144,9 @@ describe.skipIf(LIVE)("lib/api.ts contract (mocked apiFetch)", () => {
       "/api/projects/demo_1/models/plate"
     )
     expect(apiFetch.mock.calls.at(-1)?.[1]).toMatchObject({ method: "PUT" })
+    // Removing the parent must be an explicit null on update; create never sends it.
+    expect(JSON.parse(apiFetch.mock.calls.at(-1)?.[1].body)).toMatchObject({ reference_model: null, override: false })
+    expect(JSON.parse(apiFetch.mock.calls[0]?.[1].body)).not.toHaveProperty("reference_model")
     await deleteModel("demo_1", "plate")
     expect(apiFetch.mock.calls.at(-1)?.[0]).toBe(
       "/api/projects/demo_1/models/plate"

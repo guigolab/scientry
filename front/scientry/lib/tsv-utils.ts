@@ -72,3 +72,25 @@ export function autoMatchColumns(
 
   return result
 }
+
+export interface HeaderAnalysis {
+  /** Usable columns: non-blank, first occurrence only (what the mapping selects may offer). */
+  columns: string[]
+  /** 1-based positions of blank header cells (ignored on import). */
+  blankPositions: number[]
+  /** Header names that occur more than once (ambiguous to map, so the import is blocked). */
+  duplicates: string[]
+}
+
+/** Blank/duplicate header cells would break `<SelectItem value="">` and make mapping ambiguous. */
+export function analyzeHeader(headers: string[]): HeaderAnalysis {
+  const seen = new Set<string>()
+  const duplicates = new Set<string>()
+  const blankPositions: number[] = []
+  headers.forEach((h, i) => {
+    if (!h.trim()) blankPositions.push(i + 1)
+    else if (seen.has(h)) duplicates.add(h)
+    seen.add(h)
+  })
+  return { columns: headers.filter((h) => h.trim()).filter((h, i, a) => a.indexOf(h) === i), blankPositions, duplicates: [...duplicates] }
+}

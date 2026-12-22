@@ -1,5 +1,6 @@
 "use client"
 
+import { toMultiValues } from "@/lib/multi-value"
 import { useEffect, useMemo, useState } from "react"
 import { useForm, Controller, useWatch, type Resolver } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -139,7 +140,7 @@ function buildDefaultValues(
   model.fields.forEach((field) => {
     const raw = record?.[field.key]
     if (field.type === "select" && field.multi) {
-      defaults[field.key] = Array.isArray(raw) ? raw.map(String) : []
+      defaults[field.key] = toMultiValues(raw)
     } else {
       defaults[field.key] = raw !== undefined && raw !== null ? String(raw) : ""
     }

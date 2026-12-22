@@ -12,6 +12,7 @@ import { createUser, updateUser, checkUserExists, fetchProjects, type User } fro
 import { useAuth } from "@/contexts/auth-context"
 import { notify } from "@/lib/notify"
 import { Checkbox } from "@/components/ui/checkbox"
+import { mergeMemberships } from "@/lib/memberships"
 
 const ROLE_HINTS: Record<string, string> = {
   admin: "Full system access",
@@ -21,6 +22,8 @@ const ROLE_HINTS: Record<string, string> = {
 }
 
 const ADMIN_ROLES = ["admin", "project_manager", "data_manager", "researcher"] as const
+// Matches the server: a PM may create/assign data managers and researchers (never admins).
+const PM_ROLES = ["data_manager", "researcher"] as const
 
 
 interface UserFormModalProps {
@@ -50,12 +53,11 @@ export function UserFormModal({ open, onOpenChange, editingUser, onSuccess }: Us
   // but lock the form itself too in case it's ever reached another way.
   const isLockedForPm =
     currentUser?.role === "project_manager" && isEditing && editingUser?.role === "admin"
-  // Project managers can only create researchers
-  // Admins can create all roles (including data_manager)
+  // Project managers offer data_manager + researcher; admins all roles.
+  // When editing, always list the user's current role so its radio is visible and checked.
+  const baseRoles: readonly User["role"][] = currentUser?.role === "project_manager" ? PM_ROLES : ADMIN_ROLES
   const availableRoles =
-    currentUser?.role === "project_manager"
-      ? (["researcher"] as const)
-      : ADMIN_ROLES
+    editingUser && !baseRoles.includes(editingUser.role) ? [...baseRoles, editingUser.role] : baseRoles
   
   // When editing, project managers cannot change role to admin
   const canChangeRole = (newRole: string) => {
@@ -178,6 +180,9 @@ export function UserFormModal({ open, onOpenChange, editingUser, onSuccess }: Us
       }
 
       if (isEditing) {
+        // The server replaces the whole list: keep memberships this form does not show
+        // (projects the PM does not manage, archived projects).
+        projectsToAssign = mergeMemberships(editingUser.projects, formData.projects, availableProjects)
         // Update user - only send role and projects
         // Project managers cannot change role to admin
         const roleToAssign = currentUser?.role === "project_manager" && formData.role === "admin"

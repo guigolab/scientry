@@ -1,0 +1,133 @@
+import type { ResearchFilter, ResearchModel } from "@/types"
+
+/** Mirrors `project-spec.json` (filter.type enum). */
+export const ATTRIBUTE_TYPES = ["text", "number", "date", "select"] as const
+
+/** Mirrors `server/helpers/schema.py::RESERVED_MODEL_KEYS` (matched case-insensitively). */
+export const RESERVED_KEYS = [
+  "project_id", "model_name", "item_id", "created_by", "created", "id", "pk", "_id", "_cls",
+  "reference_id", "save", "update", "modify", "delete", "reload", "validate", "clean", "to_mongo",
+] as const
+
+export interface FieldErrors {
+  key?: string
+  type?: string
+  choices?: string
+  regex?: string
+}
+
+export interface ModelErrors {
+  name?: string
+  reference?: string
+  idFormat?: string
+  noFields?: boolean
+  fields: FieldErrors[]
+  /** Flat list of every message, for the summary panel. Empty means valid. */
+  summary: string[]
+}
+
+/** One option per line; trims and drops blanks. Used on blur/submit, never per keystroke. */
+export function normalizeChoices(choices: string[] | undefined): string[] {
+  return (choices ?? []).map((c) => c.trim()).filter(Boolean)
+}
+
+/** True when following `reference_model` links from `start` reaches `target`. */
+export function referenceReaches(start: string | undefined, target: string, models: ResearchModel[]): boolean {
+  const refs = new Map(models.map((m) => [m.name, m.reference_model]))
+  const seen = new Set<string>()
+  let current = start
+  while (current && !seen.has(current)) {
+    if (current === target) return true
+    seen.add(current)
+    current = refs.get(current)
+  }
+  return false
+}
+
+export function regexError(source: string | undefined): string | undefined {
+  if (!source) return undefined
+  try {
+    new RegExp(source)
+    return undefined
+  } catch {
+    // shortcut: JS RegExp approximates Python `re`; the server's 400 stays authoritative
+    return "Invalid regular expression"
+  }
+}
+
+function fieldErrors(f: ResearchFilter, trimmedKey: string, count: number, reserved: Set<string>): FieldErrors {
+  const e: FieldErrors = {}
+  if (!trimmedKey) e.key = "Name is required"
+  else if (reserved.has(trimmedKey.toLowerCase())) e.key = `"${trimmedKey}" is a reserved name`
+  else if (/^[$_]|\.|__/.test(trimmedKey)) e.key = "Name cannot start with $ or _, nor contain . or __"
+  else if (count > 1) e.key = `"${trimmedKey}" is used more than once`
+  if (!(ATTRIBUTE_TYPES as readonly string[]).includes(f.type)) e.type = "Unknown attribute type"
+  if (f.type === "select") {
+    const choices = normalizeChoices(f.choices)
+    if (choices.length === 0) e.choices = "Add at least one option"
+    else if (choices.some((c) => c.includes(","))) e.choices = "Options cannot contain commas"
+  } else {
+    e.regex = regexError(f.regex)
+  }
+  return e
+}
+
+/**
+ * Client-side mirror of the server's model rules (server is authoritative).
+ * `originalName` is the stored name when editing, used for the uniqueness and cycle checks.
+ */
+export function validateModel(model: ResearchModel, existingModels: ResearchModel[], originalName?: string): ModelErrors {
+  const out: ModelErrors = { fields: [], summary: [] }
+  const name = model.name.trim()
+  const others = existingModels.filter((m) => m.name !== originalName)
+
+  if (name.length < 3) out.name = "Model name must be at least 3 characters"
+  else if (others.some((m) => m.name === name)) out.name = "This model name already exists in this project"
+
+  const parent = model.reference_model
+  if (parent) {
+    const self = originalName ?? name
+    if (parent === self || parent === name) out.reference = "A model cannot reference itself"
+    else if (referenceReaches(parent, self, existingModels)) out.reference = `"${parent}" already depends on this model (circular reference)`
+  }
+
+  const keys = model.fields.map((f) => (f.key ?? "").trim())
+  const reserved = new Set<string>(RESERVED_KEYS)
+  model.fields.forEach((f, i) => {
+    out.fields.push(fieldErrors(f, keys[i], keys.filter((k) => k === keys[i]).length, reserved))
+  })
+
+  if (model.fields.length === 0) out.noFields = true
+  const known = new Set(keys.filter(Boolean))
+  const unknown = model.id_format.map((k) => k.trim()).filter((k) => k && !known.has(k))
+  if (model.id_format.length === 0) out.idFormat = "Select at least one attribute for the identifier"
+  else if (unknown.length) out.idFormat = `Identifier uses unknown attribute(s): ${unknown.join(", ")}`
+
+  if (out.name) out.summary.push(out.name)
+  if (out.reference) out.summary.push(out.reference)
+  if (out.noFields) out.summary.push("Add at least one attribute")
+  out.fields.forEach((e, i) =>
+    Object.values(e).forEach((msg) => msg && out.summary.push(`Attribute ${i + 1}: ${msg}`))
+  )
+  if (out.idFormat) out.summary.push(out.idFormat)
+  return out
+}
+
+/** Normalised copy sent to the API: trimmed name/keys/id_format, clean choices, no UI-only flags. */
+export function cleanModelForSave(model: ResearchModel): ResearchModel {
+  return {
+    ...model,
+    name: model.name.trim(),
+    id_format: model.id_format.map((k) => k.trim()),
+    fields: model.fields.map(({ fromTSV: _fromTSV, tsvKey: _tsvKey, ...rest }) => ({
+      ...rest,
+      key: rest.key.trim(),
+      choices: rest.type === "select" ? normalizeChoices(rest.choices) : rest.choices,
+    })),
+  }
+}
+
+/** Rename an attribute that is ticked in the identifier: keep `id_format` pointing at it. */
+export function renameIdFormatKey(idFormat: string[], from: string, to: string): string[] {
+  return from === to ? idFormat : idFormat.map((k) => (k === from ? to : k))
+}

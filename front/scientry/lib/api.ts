@@ -170,7 +170,8 @@ export async function updateModel(
 ): Promise<string> {
   const data = await apiFetch<unknown>(`/api/projects/${projectId}/models/${modelName}`, {
     method: "PUT",
-    body: JSON.stringify({ ...model, override }),
+    // Explicit null clears the parent (an omitted key keeps it). Never send null on create: POST rejects it.
+    body: JSON.stringify({ ...model, reference_model: model.reference_model ?? null, override }),
   })
   return extractMessage(data, "Model updated successfully")
 }

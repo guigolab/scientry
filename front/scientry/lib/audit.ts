@@ -77,3 +77,19 @@ export function getAuditLogHref(log: AuditLog): string | null {
       return log.project_id ? `/projects/${log.project_id}` : null
   }
 }
+
+/** "5m ago" style label. Accepts ISO strings, `{ $date: iso | epochMs }` or epoch ms; invalid -> "N/A". */
+export function formatTimeAgo(
+  value: string | number | { $date: string | number } | undefined | null,
+  now: number = Date.now()
+): string {
+  const raw = typeof value === "object" && value !== null && "$date" in value ? value.$date : value
+  if (raw === undefined || raw === null || raw === "") return "N/A"
+  const ms = new Date(raw).getTime()
+  if (Number.isNaN(ms)) return "N/A"
+  const seconds = Math.max(0, Math.floor((now - ms) / 1000))
+  if (seconds < 60) return "Just now"
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`
+  return `${Math.floor(seconds / 86400)}d ago`
+}

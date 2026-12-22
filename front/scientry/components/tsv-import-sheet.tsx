@@ -31,7 +31,7 @@ import {
   Monitor,
   Wand2,
 } from "lucide-react"
-import { readTsvHeader, autoMatchColumns } from "@/lib/tsv-utils"
+import { readTsvHeader, autoMatchColumns, analyzeHeader } from "@/lib/tsv-utils"
 import { uploadRecordsTsv } from "@/lib/api"
 import { notify } from "@/lib/notify"
 import { cn } from "@/lib/utils"
@@ -101,7 +101,11 @@ export function TsvImportSheet({
 
   const [stepIndex, setStepIndex] = useState(0)
   const [file, setFile] = useState<File | null>(null)
-  const [tsvColumns, setTsvColumns] = useState<string[]>([])
+  // Raw header cells (positions matter for row sampling); `tsvColumns` is the safe, selectable subset.
+  const [tsvHeaders, setTsvHeaders] = useState<string[]>([])
+  const headerInfo = useMemo(() => analyzeHeader(tsvHeaders), [tsvHeaders])
+  const tsvColumns = headerInfo.columns
+  const [importError, setImportError] = useState<string | null>(null)
   const [mapping, setMapping] = useState<Record<string, string | null>>({})
   const [referenceFields, setReferenceFields] = useState<string[]>([])
   const [behaviour, setBehaviour] = useState<"SKIP" | "UPDATE">("SKIP")
@@ -116,7 +120,8 @@ export function TsvImportSheet({
     if (open) return
     setStepIndex(0)
     setFile(null)
-    setTsvColumns([])
+    setTsvHeaders([])
+    setImportError(null)
     setMapping({})
     setReferenceFields([])
     setBehaviour("SKIP")
@@ -134,16 +139,17 @@ export function TsvImportSheet({
   const handleFileChange = async (selected: File | null) => {
     if (!selected) return
     setFile(selected)
+    setImportError(null)
     setParsing(true)
     try {
       const headers = await readTsvHeader(selected)
-      setTsvColumns(headers)
-      setMapping(autoMatchColumns(currentModel.fields.map((f) => f.key), headers))
+      setTsvHeaders(headers)
+      setMapping(autoMatchColumns(currentModel.fields.map((f) => f.key), analyzeHeader(headers).columns))
       setReferenceFields([])
     } catch (error) {
       notify.error(error instanceof Error ? error : new Error("Unable to read the TSV header"))
       setFile(null)
-      setTsvColumns([])
+      setTsvHeaders([])
     } finally {
       setParsing(false)
     }
@@ -174,7 +180,7 @@ export function TsvImportSheet({
         currentModel.fields.forEach((field) => {
           const column = mapping[field.key]
           if (!column) return
-          const colIndex = tsvColumns.indexOf(column)
+          const colIndex = tsvHeaders.indexOf(column)
           if (colIndex === -1) return
           const values = rows
             .map((row) => row[colIndex])
@@ -213,10 +219,10 @@ export function TsvImportSheet({
     return () => {
       cancelled = true
     }
-  }, [stepIndex, steps, file, mapping, tsvColumns, currentModel])
+  }, [stepIndex, steps, file, mapping, tsvHeaders, currentModel])
 
   const canProceed = (id: StepId): boolean => {
-    if (id === "file") return Boolean(file && tsvColumns.length > 0)
+    if (id === "file") return Boolean(file && tsvColumns.length > 0 && headerInfo.duplicates.length === 0)
     if (id === "reference") return referenceFields.length > 0
     return true
   }
@@ -236,6 +242,7 @@ export function TsvImportSheet({
 
     setUploading(true)
     setProgress(0)
+    setImportError(null)
     try {
       const message = await uploadRecordsTsv(
         projectId,
@@ -247,7 +254,10 @@ export function TsvImportSheet({
       notify.success(message)
       onSuccess()
     } catch (error) {
-      notify.error(error)
+      // Rows before the failing one may already be committed: show a persistent panel, not a toast,
+      // and refresh the table.
+      setImportError(error instanceof Error ? error.message : "Import failed")
+      onSuccess()
     } finally {
       setUploading(false)
     }
@@ -304,6 +314,20 @@ export function TsvImportSheet({
             </div>
           )}
 
+          {importError && !uploading && (
+            <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
+              <AlertCircle className="size-4 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-medium">Import failed</p>
+                <p>{importError}</p>
+                <p className="text-xs">
+                  Rows before the failing one may already have been imported (the records list was refreshed).
+                  Fix the file and upload again; with &quot;Skip&quot; existing rows are left untouched.
+                </p>
+              </div>
+            </div>
+          )}
+
           {result ? (
             <div className="flex flex-col items-center gap-4 py-6 text-center">
               <CheckCircle2 className="size-10 text-emerald-500" />
@@ -342,7 +366,12 @@ export function TsvImportSheet({
                   <Label>TSV file</Label>
                   <label
                     htmlFor="tsv-file-input"
-                    className="flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-8 text-center cursor-pointer hover:bg-muted/50 transition-colors"
+                    className="flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-8 text-center cursor-pointer hover:bg-muted/50 focus-within:ring-2 focus-within:ring-ring transition-colors"
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault()
+                      void handleFileChange(e.dataTransfer.files?.[0] ?? null)
+                    }}
                   >
                     <FileUp className="size-8 text-muted-foreground" />
                     <span className="text-sm font-medium">
@@ -355,7 +384,7 @@ export function TsvImportSheet({
                       id="tsv-file-input"
                       type="file"
                       accept=".tsv,text/tab-separated-values"
-                      className="hidden"
+                      className="sr-only"
                       onChange={(e) => void handleFileChange(e.target.files?.[0] ?? null)}
                     />
                   </label>
@@ -364,6 +393,29 @@ export function TsvImportSheet({
                       Found {tsvColumns.length} column{tsvColumns.length !== 1 ? "s" : ""}:{" "}
                       {tsvColumns.join(", ")}
                     </p>
+                  )}
+                  {file && !parsing && tsvColumns.length === 0 && (
+                    <p role="alert" className="text-sm text-destructive">
+                      No usable header found: the first row must name the columns.
+                    </p>
+                  )}
+                  {headerInfo.duplicates.length > 0 && (
+                    <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
+                      <AlertCircle className="size-4 shrink-0 mt-0.5" />
+                      <span>
+                        Duplicate column header{headerInfo.duplicates.length !== 1 ? "s" : ""}:{" "}
+                        {headerInfo.duplicates.join(", ")}. Rename them in the file and select it again.
+                      </span>
+                    </div>
+                  )}
+                  {headerInfo.blankPositions.length > 0 && (
+                    <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-400/50 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm text-amber-800 dark:text-amber-300">
+                      <AlertCircle className="size-4 shrink-0 mt-0.5" />
+                      <span>
+                        Empty header cell at column position{headerInfo.blankPositions.length !== 1 ? "s" : ""}{" "}
+                        {headerInfo.blankPositions.join(", ")}: {headerInfo.blankPositions.length !== 1 ? "those columns are" : "that column is"} ignored.
+                      </span>
+                    </div>
                   )}
                 </div>
               )}

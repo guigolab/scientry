@@ -58,7 +58,7 @@ function ModelLayoutContent({ children }: ModelLayoutProps) {
 
   // SWR (not local state) so protocols/images upload & delete flows can refresh these badges via
   // `mutate(modelStatsKey(...))` without needing a callback threaded down through the router.
-  const { data: modelStats } = useSWR(
+  const { data: modelStats, isLoading: statsLoading } = useSWR(
     projectId ? modelStatsKey(projectId, decodedModelName) : null,
     modelStatsFetcher
   )
@@ -67,7 +67,9 @@ function ModelLayoutContent({ children }: ModelLayoutProps) {
 
   // Shared with the model-detail page (`page.tsx`) via the same key, so navigating between a
   // model's tabs within one project reuses this cached response instead of re-fetching it.
-  const { data: projectLookup, mutate: mutateLookup } = useSWR(projectId ? projectLookupKey(projectId) : null, projectLookupFetcher)
+  const { data: projectLookup, mutate: mutateLookup, isLoading: lookupLoading } = useSWR(projectId ? projectLookupKey(projectId) : null, projectLookupFetcher)
+  // Edit mode (controlled vs override) depends on these counts, so don't open the form before they are known.
+  const countsLoading = statsLoading || lookupLoading
 
   const currentModel = useMemo(() => {
     if (!projectSchema) return null
@@ -130,7 +132,7 @@ function ModelLayoutContent({ children }: ModelLayoutProps) {
   }, [projectSchema, currentModel])
 
   const handleEdit = () => {
-    if (!currentModel || !projectSchema) return
+    if (!currentModel || !projectSchema || countsLoading) return
     // Dependent models (others referencing this one) must also force controlled mode,
     // not just this model's own records/protocols/images.
     const hasDataLinked =
@@ -219,7 +221,7 @@ function ModelLayoutContent({ children }: ModelLayoutProps) {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem disabled={isArchived} onSelect={handleEdit} title={editLabel}>
+                  <DropdownMenuItem disabled={isArchived || countsLoading} onSelect={handleEdit} title={editLabel}>
                     <Edit className="mr-2 size-4" />
                     Edit model
                   </DropdownMenuItem>
