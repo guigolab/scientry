@@ -24,7 +24,11 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      use: {
+        ...devices["Desktop Chrome"],
+        // optional: use an already installed Chromium instead of the build Playwright wants
+        launchOptions: { executablePath: process.env.E2E_CHROMIUM_PATH || undefined },
+      },
     },
   ],
 })

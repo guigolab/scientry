@@ -77,7 +77,11 @@ def normalize_values(fields, data):
         if field.get('type') == 'select' and field.get('multi'):
             data[field['key']] = [v.strip() for v in value.split(',') if v.strip()]
         elif field.get('type') == 'number' and validate_number(value):
-            number = float(value)
+            text = value.strip()
+            number = float(text)
             if math.isfinite(number):
-                data[field['key']] = int(value) if value.strip().lstrip('+-').isdigit() else number
+                coerced = int(text) if text.lstrip('+-').isdigit() else number
+                # only when the text round-trips ("007" or "2.50" would lose digits, so they stay text)
+                if str(coerced) == text:
+                    data[field['key']] = coerced
     return data

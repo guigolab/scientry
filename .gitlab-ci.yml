@@ -6,10 +6,31 @@ variables:
   API_PROXY_TARGET: http://lims_server:5000
 
 stages: 
+  - test
   - build
   - deploy
 
+# The runners use the shell executor, so tests run through docker like the build job does.
+server_tests:
+  stage: test
+  tags:
+    - shell
+    - monstre
+  script:
+    # production Python (3.7) on a copy of the repo; mongomock only
+    - server/tools/docker-test.sh
+
+front_checks:
+  stage: test
+  tags:
+    - shell
+    - monstre
+  script:
+    - docker run --rm -v "$PWD/front/scientry":/app:ro node:22 bash -c 'mkdir /w && tar -C /app --exclude=node_modules --exclude=.next -cf - . | tar -C /w -xf - && cd /w && npm ci --no-audit --no-fund && npx tsc --noEmit && npx eslint . && npx vitest run'
+  # shortcut: Playwright e2e is not a CI job yet (needs the compose stack and a browser); run front/scientry/e2e/run.sh
+
 build_containers:
+  needs: [server_tests, front_checks]
   only:
     - master
 

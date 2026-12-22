@@ -7,7 +7,7 @@ describeE2E("Flow 3 — Model create", () => {
     await loginAs(page, "admin")
     await page.goto(`/projects/${fixtures.projectId}?action=new-model`)
     await expect(
-      page.getByRole("dialog").or(page.getByText(/new model|model name/i).first())
+      page.getByRole("dialog", { name: /create new model/i })
     ).toBeVisible({ timeout: 15_000 })
   })
 })

@@ -67,6 +67,13 @@ class TestProjectManagerRules:
             us.update_user("pm", {"role": "data_manager"}, actor=pm)
         us.update_user("pm", {"role": "project_manager", "projects": ["p_1"]}, actor=pm)
 
+    def test_pm_cannot_promote_or_create_project_managers(self, pm, make_user):
+        make_user("bob", Roles.RESEARCHER, projects=["p_1"])
+        with pytest.raises(Forbidden):
+            us.update_user("bob", {"role": "project_manager"}, actor=pm)
+        with pytest.raises(Forbidden):
+            us.create_user({"name": "new_pm", "password": "x", "role": "project_manager", "projects": ["p_1"]}, actor=pm)
+
     def test_pm_cannot_change_role_or_password_of_another_pm(self, pm, make_user):
         make_user("pm2", Roles.PROJECTS_MANAGER, projects=["p_1"])
         with pytest.raises(Forbidden):

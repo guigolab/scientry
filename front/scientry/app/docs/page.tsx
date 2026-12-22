@@ -31,7 +31,7 @@ const sections: DocSection[] = [
     icon: FilePenLine,
     body: (
       <ol className="list-decimal space-y-1.5 pl-5">
-        <li>Sign in to ResearchHub.</li>
+        <li>Sign in to Scientry.</li>
         <li>From the dashboard, choose &ldquo;New Project&rdquo; to open the project form.</li>
         <li>
           Fill in the project details:
@@ -149,16 +149,16 @@ const sections: DocSection[] = [
 export default function DocsPage() {
   return (
     <>
-      <PageHeader title="Documentation" description="Guides for working with ResearchHub" />
+      <PageHeader title="Documentation" description="Guides for working with Scientry" />
 
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-4 lg:p-6">
           <Card>
             <CardHeader>
-              <CardTitle>What is ResearchHub?</CardTitle>
+              <CardTitle>What is Scientry?</CardTitle>
             </CardHeader>
             <CardContent>
               <p className="text-sm text-muted-foreground">
-                ResearchHub is a web-based Laboratory Information Management System (LIMS)
+                Scientry is a web-based Laboratory Information Management System (LIMS)
                 designed to streamline and manage the workflow of laboratory projects and their
                 related data. It lets researchers define project details, models such as samples
                 and experiments, upload protocols and images for each model, and visualize data

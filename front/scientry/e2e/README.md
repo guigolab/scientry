@@ -48,8 +48,9 @@ periodically. Flow 11 temporarily rewrites `E2E_TARGET_USER`'s roles/projects on
 | 12-model-builder | Remove parent clears it; reserved/duplicate keys blocked inline; Enter in options, spaces in name |
 | 13-records-and-tsv | Blank/duplicate TSV headers; persistent failure panel; imported multi-select survives edit |
 
-> Status: these specs type-check and lint, but have **not** been executed (no backend or browser in the authoring sandbox).
-> Expect to adjust selectors on the first real run.
+> Status: all 35 tests passed on 2026-12-22 against a fresh Mongo 6 + the production server image (Python 3.7).
+> One-command run: `e2e/run.sh` (compose stack from `docker-compose-E2E.yml`, `e2e/seed.mjs` fixtures, Next dev server, Playwright).
+> Set `E2E_CHROMIUM_PATH` to reuse an installed Chromium instead of downloading the build Playwright wants.
 
 ## Commands
 

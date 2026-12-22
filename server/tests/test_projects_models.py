@@ -445,7 +445,6 @@ class TestDbModels:
 
     @pytest.mark.parametrize("cls", [models.ResearchProject, models.ResearchModel, models.ResearchItem, models.File,
                                      models.FileLink, models.User])
-    @pytest.mark.xfail(reason="db models intentionally untouched (production data); created default is evaluated once at import")
     def test_created_default_is_callable(self, cls):
         assert callable(cls._fields["created"].default)
 

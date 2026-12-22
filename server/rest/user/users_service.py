@@ -72,8 +72,8 @@ def create_user(data, actor=None):
     """`actor`: the authenticated user performing the call (None for internal use)."""
     payload = _clean_payload(data, require=('name', 'password'))
     name = payload['name']
-    if actor is not None and not _is_admin(actor) and payload.get('role') == Roles.ADMIN.value:
-        raise Forbidden(description="Only admins can create admin users")
+    if actor is not None and not _is_admin(actor) and payload.get('role') in (Roles.ADMIN.value, Roles.PROJECTS_MANAGER.value):
+        raise Forbidden(description="Only admins can create admin or project manager users")
 
     _ensure_projects_exist(payload.get('projects', []))
     _check_new_memberships(actor, payload.get('projects', []))
@@ -101,8 +101,8 @@ def update_user(name, data, actor=None):
     if actor is not None and not _is_admin(actor):
         if _is_admin(ex_user):
             raise Forbidden(description="Only admins can modify admin users")
-        if payload.get('role') == Roles.ADMIN.value:
-            raise Forbidden(description="Only admins can grant the admin role")
+        if payload.get('role') in (Roles.ADMIN.value, Roles.PROJECTS_MANAGER.value) and payload['role'] != ex_user.role.value:
+            raise Forbidden(description="Only admins can grant the admin or project manager role")
         is_self = ex_user.name == actor.name
         if 'role' in payload and payload['role'] != ex_user.role.value and (is_self or ex_user.role == Roles.PROJECTS_MANAGER):
             raise Forbidden(description="Only admins can change the role of a project manager (or your own)")

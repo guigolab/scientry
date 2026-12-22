@@ -51,7 +51,7 @@ describeE2E("User management as project manager", () => {
     skipOrFail(!creds.dataManager.name, "Set E2E_DM_USER")
     await loginAs(page, "projectManager")
     await page.goto("/admin/users")
-    await page.getByRole("button", { name: `Edit user ${creds.dataManager.name}` }).click()
+    await page.getByRole("button", { name: `Edit user ${creds.dataManager.name}`, exact: true }).click()
     await expect(page.getByRole("dialog").getByRole("radio", { name: /data manager/i })).toBeChecked()
   })
 })

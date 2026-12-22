@@ -11,10 +11,9 @@ describeE2E("Flow 5 — Record edit", () => {
       `/projects/${fixtures.projectId}/models/${fixtures.modelName}/records`
     )
     const row = page.locator("table tbody tr").first()
+    await row.waitFor({ timeout: 15_000 }).catch(() => {}) // rows load after the page shell
     skipOrFail((await row.count()) === 0, "No records seeded for edit flow")
-    await row.click()
-    await expect(
-      page.getByRole("dialog").or(page.getByText(/edit record|save/i).first())
-    ).toBeVisible({ timeout: 15_000 })
+    await row.getByRole("button", { name: /^Edit / }).click()
+    await expect(page.getByRole("dialog", { name: /edit record/i })).toBeVisible({ timeout: 15_000 })
   })
 })

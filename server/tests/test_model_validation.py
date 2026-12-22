@@ -258,6 +258,11 @@ class TestValueShapes:
         rs.update_item("p_1", "m", "r", {"tags": "z", "n": "1.5"})
         assert stored("r")["tags"] == ["z"] and stored("r")["n"] == 1.5
 
+    def test_number_text_that_would_lose_digits_stays_text(self):
+        for text in ("007", "2.50", "1e3", "+5"):
+            rs.create_item("p_1", "m", {"a": f"r{text}", "n": text})
+            assert stored(f"r{text}")["n"] == text
+
     def test_number_text_that_is_not_finite_stays_text(self):
         rs.create_item("p_1", "m", {"a": "r", "n": "nan"})
         assert stored("r")["n"] == "nan"

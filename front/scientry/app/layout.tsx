@@ -19,7 +19,7 @@ const geistMono = Geist_Mono({
 })
 
 export const metadata: Metadata = {
-  title: "ResearchHub - Data Management Platform",
+  title: "Scientry - Data Management Platform",
   description: "Hybrid ELN/LIMS for managing research projects, models, and experimental data",
   icons: {
     icon: [

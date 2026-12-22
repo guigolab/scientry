@@ -94,7 +94,7 @@ export function AppSidebar() {
             <Database className="size-4" />
           </div>
           <div className="flex flex-col">
-            <span className="text-sm font-semibold">ResearchHub</span>
+            <span className="text-sm font-semibold">Scientry</span>
             <span className="text-xs text-muted-foreground">ELN/LIMS Platform</span>
           </div>
         </div>

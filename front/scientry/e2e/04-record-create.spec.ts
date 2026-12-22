@@ -9,7 +9,7 @@ describeE2E("Flow 4 — Record create", () => {
       `/projects/${fixtures.projectId}/models/${fixtures.modelName}/records?action=new-record`
     )
     await expect(
-      page.getByRole("dialog").or(page.getByText(/new record|create record/i).first())
+      page.getByRole("dialog", { name: /add record/i })
     ).toBeVisible({ timeout: 15_000 })
   })
 })
