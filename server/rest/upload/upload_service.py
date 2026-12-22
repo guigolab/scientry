@@ -188,6 +188,7 @@ def process_records(tsv, map, model, reference_columns, project_id, behaviour, u
             except BadRequest:
                 flush()
                 raise
+            filter.normalize_values(model_fields, item)  # same stored shape as a form save
 
             if item_id in existing_ids:
                 if behaviour == 'UPDATE':

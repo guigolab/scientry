@@ -1,3 +1,4 @@
+from db.enums import Roles
 from db.models import ResearchItem,ResearchModel,ResearchProject,FileLink
 from helpers import data as data_helper
 from werkzeug.exceptions import BadRequest,NotFound
@@ -12,13 +13,18 @@ MODELS_MAP = {
     'records':ResearchItem,
 }
 
-def lookup_data():
-  lookup_response = dict()
-  for k, v in MODELS_MAP.items():
-#   for k,v in MODEL_MAP.items():
-      lookup_response[k] = v.objects.count()
+def lookup_data(user=None):
+  """Global counts; for a non-admin `user` only those of the user's own active (non-archived) projects."""
+  scope = {}
+  projects = ResearchProject.objects
+  if user is not None and user.role != Roles.ADMIN:
+      projects = projects.filter(archived=False, project_id__in=list(user.projects))
+      scope = {'project_id__in': list(projects.scalar('project_id'))}
+  lookup_response = dict(projects=projects.count())
+  for k in ('models', 'records'):
+      lookup_response[k] = MODELS_MAP[k].objects(**scope).count()
   for type in ['images', 'protocols']:
-      lookup_response[type] = FileLink.objects(type=type).count()
+      lookup_response[type] = FileLink.objects(type=type, **scope).count()
   return lookup_response
 
 NO_VALUE_KEY='No Entry'

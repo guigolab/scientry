@@ -223,6 +223,10 @@ def update_model(project_id, model_name, data):
         reference_model = ResearchModel.objects(project_id=project_id, name=ref_model).first()
         if not reference_model:
             raise BadRequest(description=f"The reference model {ref_model} does not exist in {project_id}")
+        references = dict(ResearchModel.objects(project_id=project_id).scalar('name', 'reference_model'))
+        references[model_name] = ref_model
+        if schema.reference_cycle(model_name, references):
+            raise BadRequest(description=f"{ref_model} cannot be the parent of {model_name}: a model cannot be its own parent or descendant")
 
     # Validate schema if fields are being updated (against the stored value of the key that is not sent)
     if 'fields' in data or 'id_format' in data:

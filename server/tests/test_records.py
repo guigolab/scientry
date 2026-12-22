@@ -36,10 +36,10 @@ class TestCreateItem:
     def test_happy_path(self, ctx):
         assert create(n="5") == "sample s1 of p_1 correctly saved!"
         it = ResearchItem.objects.get(item_id="s1")
-        assert (it.project_id, it.model_name, it.created_by, it.n) == ("p_1", "sample", "rec", "5")
+        assert (it.project_id, it.model_name, it.created_by, it.n) == ("p_1", "sample", "rec", 5)
         log = AuditLog.objects.get()
         assert log.action.value == "create" and log.document_type.value == "record" and log.document_id == "s1"
-        assert log.new_object["n"] == "5"
+        assert log.new_object["n"] == 5
 
     def test_accepts_form_data(self, ctx):
         rs.create_item("p_1", "sample", ImmutableMultiDict({"sid": "f1", "must": "x"}))
@@ -109,9 +109,9 @@ class TestUpdateItem:
     def test_update_fields_and_audit(self, ctx):
         rs.update_item("p_1", "sample", "s1", {"n": "2", "extra": "z"})
         it = ResearchItem.objects.get(item_id="s1")
-        assert it.n == "2" and it.extra == "z" and it.kind == "a"
+        assert it.n == 2 and it.extra == "z" and it.kind == "a"
         log = AuditLog.objects.get(action="update")
-        assert log.previous_object["n"] == "1" and log.new_object["n"] == "2" and log.changes == {"n": "2", "extra": "z"}
+        assert log.previous_object["n"] == 1 and log.new_object["n"] == 2 and log.changes == {"n": 2, "extra": "z"}
 
     def test_unknown_project_model_item(self, ctx):
         with pytest.raises(NotFound):
@@ -128,7 +128,7 @@ class TestUpdateItem:
     def test_values_are_validated(self, ctx):
         with pytest.raises(BadRequest, match="valid number"):
             rs.update_item("p_1", "sample", "s1", {"n": "abc"})
-        assert ResearchItem.objects.get(item_id="s1").n == "1"
+        assert ResearchItem.objects.get(item_id="s1").n == 1
 
     def test_message_names_the_model(self, ctx):
         assert rs.update_item("p_1", "sample", "s1", {"n": "3"}).startswith("sample:")

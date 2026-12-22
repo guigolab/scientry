@@ -15,7 +15,7 @@ def get_model(project_id, model_name):
     return model
 
 # keys owned by the server: a client can never set them on a record
-RESERVED_KEYS = {'project_id', 'model_name', 'item_id', 'created_by', 'created', 'id', 'pk', '_id', '_cls'}
+RESERVED_KEYS = schema.RESERVED_KEYS
 
 def clean_record_data(data):
     """Plain dict of the client's field values, without server-owned keys.
@@ -149,8 +149,8 @@ def create_item(project_id, model_name, data):
     evaluation_errors = filter.evaluate_model_fields(model.fields, data)
     if evaluation_errors:
         raise BadRequest(description=f"{'; '.join(evaluation_errors)}")
-        # Helper function to handle shared logic
 
+    filter.normalize_values(model.fields, data)
     # server-owned values go last so the request body can never override them
     item_to_save={
         **data,
@@ -209,6 +209,8 @@ def update_item(project_id, model_name, item_id, data):
     if evaluation_errors:
         raise BadRequest(description=f"{'; '.join(evaluation_errors)}")
     
+    filter.normalize_values(model.fields, data)
+
     # Store previous state for audit log
     previous_state = item.to_mongo().to_dict()
     

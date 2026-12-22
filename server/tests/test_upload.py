@@ -100,7 +100,7 @@ class TestProcessRecords:
         assert msg == "Created: 2, Skipped: 0, Updated: 0"
         s1 = ResearchItem.objects.get(item_id="s1")
         assert (s1.project_id, s1.model_name, s1.created_by) == ("p_1", "sample", "uploader")
-        assert s1.when == "2024-01-02" and s1.n == "3" and s1.reference_id is None
+        assert s1.when == "2024-01-02" and s1.n == 3 and s1.reference_id is None
         assert getattr(ResearchItem.objects.get(item_id="s2"), "when", None) is None
         logs = AuditLog.objects(action="create").order_by("document_id")
         assert [l.document_id for l in logs] == ["s1", "s2"]
@@ -123,25 +123,25 @@ class TestProcessRecords:
     def test_duplicate_rows_in_file_are_silently_collapsed(self, ctx):
         # characterisation: the repeat is neither counted as created nor skipped
         assert run(HEADER + "s1\t\t1\t\ns1\t\t2\t\n") == "Created: 1, Skipped: 0, Updated: 0"
-        assert ResearchItem.objects.get(item_id="s1").n == "1"
+        assert ResearchItem.objects.get(item_id="s1").n == 1
 
     def test_existing_items_skipped_by_default(self, ctx):
         run(HEADER + "s1\t\t1\t\n")
         assert run(HEADER + "s1\t\t9\t\ns2\t\t\t\n") == "Created: 1, Skipped: 1, Updated: 0"
-        assert ResearchItem.objects.get(item_id="s1").n == "1"
+        assert ResearchItem.objects.get(item_id="s1").n == 1
 
     def test_update_behaviour_overwrites_only_non_empty_cells(self, ctx):
         run(HEADER + "s1\t2024-01-01\t1\ta\n")
         assert run(HEADER + "s1\t\t9\t\n", behaviour="UPDATE") == "Created: 0, Skipped: 0, Updated: 1"
         s1 = ResearchItem.objects.get(item_id="s1")
-        assert s1.n == "9" and s1.when == "2024-01-01" and s1.kind == "a"  # empty cells never clear values
+        assert s1.n == 9 and s1.when == "2024-01-01" and s1.kind == "a"  # empty cells never clear values
         upd = AuditLog.objects.get(action="update")
-        assert upd.previous_object["n"] == "1" and upd.new_object["n"] == "9" and upd.changes == {"sid": "s1", "n": "9"}
+        assert upd.previous_object["n"] == 1 and upd.new_object["n"] == 9 and upd.changes == {"sid": "s1", "n": 9}
 
     def test_update_counts_each_item_once(self, ctx):
         run(HEADER + "s1\t\t1\t\n")
         assert run(HEADER + "s1\t\t2\t\ns1\t\t3\t\n", behaviour="UPDATE") == "Created: 0, Skipped: 0, Updated: 1"
-        assert ResearchItem.objects.get(item_id="s1").n == "2"  # first occurrence wins
+        assert ResearchItem.objects.get(item_id="s1").n == 2  # first occurrence wins
 
     def test_unknown_behaviour_acts_like_skip(self, ctx):
         run(HEADER + "s1\t\t1\t\n")
@@ -293,5 +293,5 @@ class TestBulkWrites:
         run("SID\tN\na\t1\nb\t2\nc\t3\n", {"sid": "SID", "n": "N"})
         out = run("SID\tN\na\t10\nb\t20\nz\t30\na\t99\n", {"sid": "SID", "n": "N"}, behaviour="UPDATE")
         assert out == "Created: 1, Skipped: 0, Updated: 2"
-        assert {i.item_id: i.n for i in ResearchItem.objects} == {"a": "10", "b": "20", "c": "3", "z": "30"}
+        assert {i.item_id: i.n for i in ResearchItem.objects} == {"a": 10, "b": 20, "c": 3, "z": 30}
         assert AuditLog.objects(action="update").count() == 2

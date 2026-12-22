@@ -11,7 +11,7 @@ from helpers.user import get_current_user
 class LookupApi(Resource):
     @jwt_required()
     def get(self):
-        response = stats_service.lookup_data()
+        response = stats_service.lookup_data(get_current_user())
         return Response(json.dumps(response), mimetype="application/json", status=200)
         
 class ModelStatsApi(Resource):

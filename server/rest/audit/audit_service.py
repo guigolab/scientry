@@ -1,13 +1,31 @@
 from db.models import AuditLog
 from db.enums import Actions, DocumentTypes
 from helpers import data
-from datetime import datetime
+from datetime import datetime, timezone
 from mongoengine.queryset.visitor import Q
 from werkzeug.exceptions import BadRequest
+
+TIMESTAMP_FILTERS = ('timestamp__gte', 'timestamp__lte', 'timestamp__gt', 'timestamp__lt')
+
+def parse_timestamp(value):
+    """ISO 8601 text ("2026-12-21", "2026-12-21 10:00", "2026-12-21T10:00:00.000Z") -> naive UTC datetime.
+
+    Python 3.7 fromisoformat rejects a trailing Z, so it is rewritten as +00:00 first.
+    """
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace('Z', '+00:00'))
+    except (ValueError, AttributeError):
+        raise BadRequest(description=f"{value!r} is not a valid ISO 8601 date")
+    return parsed.astimezone(timezone.utc).replace(tzinfo=None) if parsed.tzinfo else parsed
 
 def get_audit_logs(args):
     try:
         query_args = dict(**args)
+        for key in TIMESTAMP_FILTERS:
+            if key in query_args:
+                value = query_args.pop(key)
+                if value:  # an empty filter box means no filter
+                    query_args[key] = parse_timestamp(value)
         project_ids = query_args.pop('project_id__in', None)
         if project_ids:
             project_ids = project_ids.split(',')
@@ -33,6 +51,8 @@ def get_audit_logs(args):
         response = dict(total=total, data=list(logs.skip(offset).limit(limit).as_pymongo()))
         return data.dump_json(response), "application/json"
 
+    except BadRequest:
+        raise
     except Exception as e:
         print(e)
         raise BadRequest(description=str(e))

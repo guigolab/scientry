@@ -1,5 +1,5 @@
 from jsonschema import validators
-import json,yaml
+import json,re,yaml
 
 
 JSON_SCHEMA_PATH='/server/project-spec.json'
@@ -13,6 +13,14 @@ def validate_yaml(data):
     except yaml.YAMLError as e:
         return None, {'error': 'Failed to parse YAML', 'details': str(e)}
 
+# keys owned by the server: a client can never set them on a record, and a model cannot define them
+RESERVED_KEYS = {'project_id', 'model_name', 'item_id', 'created_by', 'created', 'id', 'pk', '_id', '_cls'}
+# a model attribute may not use these either: reference_id is set by the server; the rest would shadow
+# a mongoengine document method on every record (save, update... then raise "'str' object is not callable")
+RESERVED_MODEL_KEYS = RESERVED_KEYS | {'reference_id', 'save', 'update', 'modify', 'delete', 'reload',
+                                       'validate', 'clean', 'to_mongo'}
+FIELD_TYPES = ('text', 'number', 'date', 'select')
+
 def validate_model(model, partial=False):
     """Schema errors of one model definition. `partial`: only validate the keys present (updates)."""
     errors = []
@@ -20,17 +28,42 @@ def validate_model(model, partial=False):
         errors.extend(f"{key} is required" for key in ('fields', 'id_format') if model.get(key) is None)
     fields = model.get('fields') or []
     id_format = model.get('id_format') or []
-    ## check if field is using id 
+    if not isinstance(fields, list) or not isinstance(id_format, list):
+        return errors + ["fields and id_format must be lists"]
+    seen = set()
     for field in fields:
-        if not isinstance(field, dict) or not isinstance(field.get('key'), str):
+        if not isinstance(field, dict) or not isinstance(field.get('key'), str) or not field['key'].strip():
             errors.append("every field needs a text key")
             continue
-        key_to_test = field.get('key').lower().strip()
-        if 'id' == key_to_test:
-            errors.append(f"{key_to_test} cannot be used as it is a reserved key")
+        key = field['key'].strip()
+        if key.lower() in RESERVED_MODEL_KEYS:
+            errors.append(f"{key} cannot be used as it is a reserved key")
+        elif key.startswith(('$', '_')) or '.' in key or '__' in key:
+            errors.append(f"{key} is not a valid key: it cannot start with $ or _, nor contain . or __")
+        if key in seen:
+            errors.append(f"{key} is defined more than once")
+        seen.add(key)
+        errors.extend(_field_errors(key, field))
     for id_field in id_format:
         if not any(isinstance(f, dict) and id_field == f.get('key') for f in fields):
             errors.append(f"{id_field} not found")
+    return errors
+
+def _field_errors(key, field):
+    errors = []
+    if field.get('type') is not None and field['type'] not in FIELD_TYPES:
+        errors.append(f"{key}: unknown type {field['type']!r}, must be one of {', '.join(FIELD_TYPES)}")
+    choices = field.get('choices')
+    if choices is not None and (not isinstance(choices, list) or not all(isinstance(c, str) for c in choices)):
+        errors.append(f"{key}: choices must be a list of texts")
+    elif choices and any(',' in c for c in choices):
+        errors.append(f"{key}: a choice cannot contain a comma")
+    regex = field.get('regex')
+    if regex:
+        try:
+            re.compile(regex)
+        except (re.error, TypeError) as e:
+            errors.append(f"{key}: invalid regex {regex!r}: {e}")
     return errors
 
 
@@ -63,12 +96,12 @@ def validate_research_project_schema(content):
         ref_model_name = model.get('reference_model')
         if ref_model_name and ref_model_name not in schema_models_names:
             errors.append(f"Model {model} refers to {ref_model_name} that doesn't exists in the schema")
-        elif ref_model_name and _reference_cycle(model.get('name'), references):
+        elif ref_model_name and reference_cycle(model.get('name'), references):
             errors.append(f"Model {model.get('name')} is part of a reference cycle")
         errors.extend(validate_model(model))
     return errors  
 
-def _reference_cycle(name, references):
+def reference_cycle(name, references):
     """True if following reference_model links from `name` comes back to `name`."""
     current = references.get(name)
     visited = set()
