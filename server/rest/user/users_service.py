@@ -42,7 +42,7 @@ def _clean_payload(data, require=()):
     missing = [k for k in require if not payload.get(k)]
     if missing:
         raise BadRequest(description=f"{' '.join(missing)} is/are mandatory")
-    for key in ('name', 'password'):
+    for key in ('name', 'password', 'role'):
         if key in payload and not isinstance(payload[key], str):
             raise BadRequest(description=f"{key} must be a string")
     if 'projects' in payload and not (isinstance(payload['projects'], list) and all(isinstance(p, str) for p in payload['projects'])):
@@ -58,6 +58,16 @@ def _ensure_projects_exist(projects):
 def _is_admin(user):
     return bool(user) and user.role == Roles.ADMIN
 
+def _check_new_memberships(actor, new_projects):
+    """A non-admin can only hand out projects they are a member of themselves."""
+    if actor is not None and not _is_admin(actor):
+        foreign = sorted(set(new_projects) - set(actor.projects))
+        if foreign:
+            raise Forbidden(description=f"You cannot add users to projects you are not a member of: {', '.join(foreign)}")
+
+def _is_last_admin(user):
+    return _is_admin(user) and User.objects(role=Roles.ADMIN).count() <= 1
+
 def create_user(data, actor=None):
     """`actor`: the authenticated user performing the call (None for internal use)."""
     payload = _clean_payload(data, require=('name', 'password'))
@@ -66,6 +76,7 @@ def create_user(data, actor=None):
         raise Forbidden(description="Only admins can create admin users")
 
     _ensure_projects_exist(payload.get('projects', []))
+    _check_new_memberships(actor, payload.get('projects', []))
     payload['password'] = hash_password(payload['password'])
 
     try:
@@ -92,9 +103,18 @@ def update_user(name, data, actor=None):
             raise Forbidden(description="Only admins can modify admin users")
         if payload.get('role') == Roles.ADMIN.value:
             raise Forbidden(description="Only admins can grant the admin role")
+        is_self = ex_user.name == actor.name
+        if 'role' in payload and payload['role'] != ex_user.role.value and (is_self or ex_user.role == Roles.PROJECTS_MANAGER):
+            raise Forbidden(description="Only admins can change the role of a project manager (or your own)")
+        if 'password' in payload and ex_user.role == Roles.PROJECTS_MANAGER and not is_self:
+            raise Forbidden(description="Only admins can reset the password of another project manager")
+    if 'role' in payload and payload['role'] != Roles.ADMIN.value and _is_last_admin(ex_user):
+        raise Conflict(description="Cannot demote the last admin")
 
     if 'projects' in payload:
         _ensure_projects_exist(payload['projects'])
+        # only memberships that are new for this user are checked: keeping or removing existing ones stays allowed
+        _check_new_memberships(actor, set(payload['projects']) - set(ex_user.projects))
     if 'password' in payload:
         if not payload['password']:
             raise BadRequest(description="password cannot be empty")
@@ -106,10 +126,14 @@ def update_user(name, data, actor=None):
     
     return f'{name} correctly updated', 201
 
-def delete_user(name):
+def delete_user(name, actor=None):
     ex_user = User.objects(name=name).first()
     if not ex_user:
         raise NotFound(description=f"{name} not found")
+    if actor is not None and actor.name == name:
+        raise BadRequest(description="You cannot delete your own account")
+    if _is_last_admin(ex_user):
+        raise Conflict(description="Cannot delete the last admin")
     try:
         ex_user.delete()
     except Exception as e:

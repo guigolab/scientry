@@ -20,6 +20,10 @@ class LinkType(Enum):
     PROTOCOLS = 'protocols'
     ANALYSIS = 'analysis'
 
+class SchemaModel(Enum):
+    BIOSAMPLE = 'biosample'
+    EXPERIMENT = 'experiment'
+
 class Actions(Enum):
     CREATE = 'create'
     UPDATE = 'update'
@@ -35,3 +39,22 @@ class DocumentTypes(Enum):
     MODEL = 'model'
     RECORD = 'record'
     FILE_LINK = 'file_link'
+
+class Model(Enum):
+    SAMPLE='sample'
+    EXPERIMENT='experiment'
+    PROJECT='project'
+    USER='user'
+
+class ChartType(Enum):
+    BAR="bar"
+    LINE="line"
+    DOUGHNUT="doughnut"
+    PIE="pie"
+    HORIZONTAL_BAR="horizontal-bar"
+
+class ChartSize(Enum):
+    ONE="1"
+    TWO="2"
+    THREE="3"
+    FOUR="4"

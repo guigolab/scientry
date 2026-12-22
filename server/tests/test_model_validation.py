@@ -47,7 +47,23 @@ class TestValidateModel:
         errs = schema.validate_model(model([f(key)], id_format=[key]))
         assert any("reserved key" in e for e in errs)
 
-    @pytest.mark.parametrize("key", ["$x", "_x", "a.b", "a__b"])
+    @pytest.mark.parametrize("key", ["Created", "Update", "Delete", "Clean", "Reference_id", "Item_id", "ITEM_ID", "_x", "Save"])
+    def test_reserved_names_match_exact_case_only(self, key):
+        assert schema.validate_model(model([f(key)], id_format=[key])) == []
+
+    @pytest.mark.parametrize("key", ["ID", "Id"])
+    def test_id_stays_case_insensitive(self, key):
+        assert any("reserved key" in e for e in schema.validate_model(model([f(key)], id_format=[key])))
+
+    def test_legacy_keys_are_not_reflagged_but_duplicates_and_other_rules_are(self):
+        fields = [f("update"), f("a.b"), f("regexy", regex="(")]
+        errs = schema.validate_model(model(fields, id_format=["update"]), legacy_keys={"update", "a.b", "regexy"})
+        assert len(errs) == 1 and "invalid regex" in errs[0]
+        errs = schema.validate_model(model([f("update"), f("update")], id_format=["update"]), legacy_keys={"update"})
+        assert errs == ["update is defined more than once"]
+        assert any("reserved key" in e for e in schema.validate_model(model([f("update")])))  # new key: flagged
+
+    @pytest.mark.parametrize("key", ["$x", "a.b", "a__b"])
     def test_forbidden_characters(self, key):
         assert any("not a valid key" in e for e in schema.validate_model(model([f(key)], id_format=[key])))
 
@@ -116,6 +132,12 @@ class TestModelEndpoints:
         with pytest.raises(BadRequest):
             ps.create_project(body, fmt)
         assert not ResearchProject.objects(project_id="x_1")
+
+    def test_update_keeps_a_legacy_reserved_key_but_not_a_new_one(self, pm, make_model):
+        make_model("m", fields=[f(), f("update", required=False)], id_format=["a"])
+        ms.update_model("p_1", "m", {"fields": [f(), f("update", required=False), f("extra", required=False)]})
+        with pytest.raises(BadRequest, match="save cannot be used"):
+            ms.update_model("p_1", "m", {"fields": [f(), f("update", required=False), f("save")]})
 
     def test_update_self_reference(self, pm, make_model):
         make_model("m", fields=[f()], id_format=["a"])

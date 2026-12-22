@@ -58,7 +58,7 @@ class UsersApi(Resource):
     @jwt_required()
     @admin.admin_required()
     def delete(self,name):
-        message, status = users_service.delete_user(name)
+        message, status = users_service.delete_user(name, actor=get_current_user())
         return Response(json.dumps(message), mimetype="application/json", status=status)
 
 class UserProjectsApi(Resource):

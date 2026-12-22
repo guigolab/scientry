@@ -231,7 +231,8 @@ def update_model(project_id, model_name, data):
     # Validate schema if fields are being updated (against the stored value of the key that is not sent)
     if 'fields' in data or 'id_format' in data:
         errors = schema.validate_model({'fields': data.get('fields', model.fields),
-                                        'id_format': data.get('id_format', model.id_format)})
+                                        'id_format': data.get('id_format', model.id_format)},
+                                       legacy_keys={str(f.get('key')).strip() for f in model.fields})
         if errors:
             raise BadRequest(description=f"{'; '.join(errors)}")
 

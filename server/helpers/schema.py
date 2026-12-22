@@ -15,14 +15,20 @@ def validate_yaml(data):
 
 # keys owned by the server: a client can never set them on a record, and a model cannot define them
 RESERVED_KEYS = {'project_id', 'model_name', 'item_id', 'created_by', 'created', 'id', 'pk', '_id', '_cls'}
-# a model attribute may not use these either: reference_id is set by the server; the rest would shadow
-# a mongoengine document method on every record (save, update... then raise "'str' object is not callable")
+# a model attribute may not use these either (EXACT case: attribute names are case-sensitive, 'Update' is fine):
+# reference_id is set by the server; the rest would shadow a mongoengine document method or internal on every
+# record (save, update... then raise "'str' object is not callable")
 RESERVED_MODEL_KEYS = RESERVED_KEYS | {'reference_id', 'save', 'update', 'modify', 'delete', 'reload',
-                                       'validate', 'clean', 'to_mongo'}
+                                       'validate', 'clean', 'to_mongo', '_data', '_fields', '_meta'}
 FIELD_TYPES = ('text', 'number', 'date', 'select')
 
-def validate_model(model, partial=False):
-    """Schema errors of one model definition. `partial`: only validate the keys present (updates)."""
+def validate_model(model, partial=False, legacy_keys=()):
+    """Schema errors of one model definition. `partial`: only validate the keys present (updates).
+
+    `legacy_keys`: keys already stored in this model; they are not re-flagged for the reserved-name and
+    key-character rules (models saved before those rules existed stay editable). Duplicates, type, choices,
+    regex and id_format are always checked.
+    """
     errors = []
     if not partial:
         errors.extend(f"{key} is required" for key in ('fields', 'id_format') if model.get(key) is None)
@@ -36,10 +42,10 @@ def validate_model(model, partial=False):
             errors.append("every field needs a text key")
             continue
         key = field['key'].strip()
-        if key.lower() in RESERVED_MODEL_KEYS:
+        if key.lower() == 'id' or (key in RESERVED_MODEL_KEYS and key not in legacy_keys):
             errors.append(f"{key} cannot be used as it is a reserved key")
-        elif key.startswith(('$', '_')) or '.' in key or '__' in key:
-            errors.append(f"{key} is not a valid key: it cannot start with $ or _, nor contain . or __")
+        elif key not in legacy_keys and (key.startswith('$') or '.' in key or '__' in key):
+            errors.append(f"{key} is not a valid key: it cannot start with $ nor contain . or __")
         if key in seen:
             errors.append(f"{key} is defined more than once")
         seen.add(key)

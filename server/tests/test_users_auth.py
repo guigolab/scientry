@@ -71,6 +71,7 @@ class TestUpdateDeleteGet:
 
     def test_delete(self, make_user):
         make_user("bob")
+        make_user("root")  # bob is an admin: he may go because another admin remains
         assert us.delete_user("bob") == ("bob correctly deleted", 201)
         with pytest.raises(NotFound):
             us.delete_user("bob")
