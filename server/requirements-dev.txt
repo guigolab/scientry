@@ -1,0 +1,15 @@
+# Test-only dependencies. Install into a venv OUTSIDE the repo; do NOT use the pinned requirements.txt as-is:
+# Flask==2.2.2 with Werkzeug==2.2.2 does not import cleanly on a modern interpreter (see tests/README in report).
+# Versions below are the ones the suite was developed against (Python 3.12).
+Flask==2.2.5
+Werkzeug==2.2.3
+Flask-RESTful==0.3.9
+Flask-JWT-Extended==4.4.4
+PyJWT==2.6.0
+mongoengine==0.26.0
+pymongo==4.3.3
+mongomock==4.3.0
+Flask-Cors==3.0.10
+PyYAML
+jsonschema==4.17.3
+pytest>=8
