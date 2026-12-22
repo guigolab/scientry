@@ -6,6 +6,7 @@ import type { User } from "@/types"
 import { checkUser } from "@/lib/auth"
 import { logout as apiLogout } from "@/lib/api"
 import { notify } from "@/lib/notify"
+import { clearSwrCache } from "@/lib/swr-config"
 
 const PUBLIC_ROUTES = new Set(["/login", "/unauthorized"])
 
@@ -52,6 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       notify.error(error)
     } finally {
+      void clearSwrCache()
       setUser(null)
       setIsAuthenticated(false)
       router.push("/login")

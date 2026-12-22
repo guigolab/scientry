@@ -10,6 +10,7 @@
  * Prefer shared key factories below so call sites stay consistent.
  */
 
+import { mutate } from "swr"
 import { apiFetch } from "./api-client"
 import {
   fetchProjects,
@@ -23,6 +24,9 @@ import {
   lookupProject,
 } from "./api"
 import type { AuditLog, ProjectSchema, ResearchModel, UsersResponse } from "@/types"
+
+/** Drop every cached response (no refetch) so the next user/session never sees the previous one's data. */
+export const clearSwrCache = () => mutate(() => true, undefined, { revalidate: false })
 
 export const projectSchemaKey = (projectId: string) =>
   ["project-schema", projectId] as const

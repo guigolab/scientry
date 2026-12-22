@@ -192,7 +192,8 @@ function ProjectDetailsPageContent() {
   // Consume the `?action=new-model` deep link from QuickActions on other pages.
   useEffect(() => {
     if (searchParams.get("action") === "new-model" && projectSchema) {
-      handleNewModelClick()
+      if (canEditProject && !isArchived) handleNewModelClick()
+      else notify.info(isArchived ? ARCHIVED_REASON : "You don't have permission to create models")
       router.replace(`/projects/${seg(projectId)}`)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -30,6 +30,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
 import { ModelFormSidebar } from "@/components/model-form-sidebar"
+import { EmptyState } from "@/components/empty-state"
+import { useAuth } from "@/contexts/auth-context"
+import { usePermissions } from "@/hooks/use-permissions"
 import { ModelFormStoreProvider, useModelFormStore } from "@/stores/model-form-store"
 
 const NAME_RULES = [(v: string) => v.length >= 3 || "Name must be at least 3 characters"]
@@ -37,6 +40,7 @@ const VERSION_RULES = [(v: string) => v.length > 0 || "Version is required"]
 
 function NewProjectPageContent() {
   const router = useRouter()
+  const { checkAuth } = useAuth()
   const searchParams = useSearchParams()
   const templateId = searchParams.get("template")
 
@@ -243,6 +247,8 @@ function NewProjectPageContent() {
 
       await createProject(projectData)
       notify.success("Project created")
+      // The creator is added to the project's members: refresh identity so New Model / Archive show up.
+      await checkAuth()
       router.push("/projects")
     } catch (error) {
       notify.error(error)
@@ -495,6 +501,34 @@ function NewProjectPageContent() {
 }
 
 export default function NewProjectPage() {
+  const router = useRouter()
+  const { loading } = useAuth()
+  const { canCreateProject } = usePermissions()
+
+  if (loading) {
+    return (
+      <div role="status" className="flex min-h-screen items-center justify-center">
+        <Loader2 className="size-6 animate-spin text-muted-foreground" aria-label="Loading" />
+      </div>
+    )
+  }
+  // Middleware already redirects other roles; this covers a stale identity or a client-side navigation.
+  if (!canCreateProject) {
+    return (
+      <>
+        <PageHeader title="Create Project" />
+        <div className="mx-auto max-w-2xl p-4 lg:p-6">
+          <EmptyState
+            variant="no-permission"
+            title="You can't create projects"
+            description="Only administrators and project managers can create projects. Ask one of them to set one up for you."
+            primaryAction={{ label: "Back to projects", onClick: () => router.push("/projects") }}
+          />
+        </div>
+      </>
+    )
+  }
+
   return (
     <ModelFormStoreProvider>
       <Suspense

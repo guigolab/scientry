@@ -22,15 +22,16 @@ export function ProjectSelect({ value, onValueChange, placeholder = "Select proj
   const [projects, setProjects] = useState<Array<{ project_id: string; name: string }>>([])
   const [loading, setLoading] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
-  // Load once per user, not on every open (the list rarely changes within a session).
+  // Load once per user + membership list (so a refreshed identity reloads), not on every open (the list rarely changes within a session).
   const loadedForRef = useRef<string | null>(null)
 
   // Fetch projects based on user role
   useEffect(() => {
-    if (!user || !open || loadedForRef.current === user.name) return
+    const signature = user ? `${user.name}|${user.projects.join(",")}` : null
+    if (!user || !open || loadedForRef.current === signature) return
 
     const loadProjects = async () => {
-      loadedForRef.current = user.name
+      loadedForRef.current = signature
       setLoading(true)
       try {
         if (user.role === "admin") {

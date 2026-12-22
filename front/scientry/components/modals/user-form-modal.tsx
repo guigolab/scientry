@@ -34,7 +34,7 @@ interface UserFormModalProps {
 }
 
 export function UserFormModal({ open, onOpenChange, editingUser, onSuccess }: UserFormModalProps) {
-  const { user: currentUser } = useAuth()
+  const { user: currentUser, checkAuth } = useAuth()
   const [formData, setFormData] = useState<User>({
     name: "",
     password: "",
@@ -195,6 +195,8 @@ export function UserFormModal({ open, onOpenChange, editingUser, onSuccess }: Us
           projects: projectsToAssign,
         })
         notify.success("User updated")
+        // Editing your own account changes your role/projects: refresh the identity used for UI gating.
+        if (editingUser.name === currentUser?.name) await checkAuth()
       } else {
         // Create user - send all fields including password
         // Project managers cannot create admin users

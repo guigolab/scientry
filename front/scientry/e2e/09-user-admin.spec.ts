@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { describeE2E, loginAs } from "./helpers"
+import { describeE2E, loginAs, skipOrFail } from "./helpers"
 
 describeE2E("Flow 9 — User admin", () => {
   test("admin can open /admin/users", async ({ page }) => {
@@ -18,8 +18,8 @@ describeE2E("Role matrix — researcher write gating", () => {
   }) => {
     const projectId = process.env.E2E_PROJECT_ID
     const modelName = process.env.E2E_MODEL_NAME
-    test.skip(!projectId || !modelName, "Set E2E_PROJECT_ID and E2E_MODEL_NAME")
-    test.skip(
+    skipOrFail(!projectId || !modelName, "Set E2E_PROJECT_ID and E2E_MODEL_NAME")
+    skipOrFail(
       !process.env.E2E_RESEARCHER_USER || !process.env.E2E_RESEARCHER_PASSWORD,
       "Set E2E_RESEARCHER_USER / E2E_RESEARCHER_PASSWORD"
     )

@@ -1,11 +1,22 @@
 /**
- * Shared E2E helpers. All flows skip unless `E2E_BASE_URL` is set so CI/local
- * sandboxes without a running stack stay green via unit/contract tests alone.
+ * Shared E2E helpers. All flows skip unless `E2E_BASE_URL` is set so local sandboxes
+ * without a running stack stay green via unit/contract tests alone.
+ *
+ * CI should set `E2E_REQUIRED=1`: then a missing `E2E_BASE_URL`, credential or fixture
+ * FAILS the run instead of silently skipping (see `skipOrFail`). See e2e/README.md.
  */
 
 import { expect, type Page, test } from "@playwright/test"
 
 export const E2E_ENABLED = Boolean(process.env.E2E_BASE_URL)
+export const E2E_REQUIRED = process.env.E2E_REQUIRED === "1"
+
+/** `test.skip(condition, reason)` locally; a hard failure when `E2E_REQUIRED=1`. */
+export function skipOrFail(condition: boolean, reason: string): void {
+  if (!condition) return
+  if (E2E_REQUIRED) throw new Error(`E2E_REQUIRED=1 but: ${reason}`)
+  test.skip(true, reason)
+}
 
 export const creds = {
   admin: {
@@ -29,7 +40,16 @@ export const creds = {
 export const fixtures = {
   projectId: process.env.E2E_PROJECT_ID ?? "",
   modelName: process.env.E2E_MODEL_NAME ?? "",
+  /** A second project the PM is NOT a member of; `targetUser` is a member of it. */
+  otherProjectId: process.env.E2E_OTHER_PROJECT_ID ?? "",
+  /** Researcher that belongs to projectId AND otherProjectId (edited by the PM in the hidden-membership test). */
+  targetUser: process.env.E2E_TARGET_USER ?? "",
+  /** Model in projectId with attributes `sample_id` (text, identifier) and `tags` (multi select: alpha, beta, gamma). */
+  multiModelName: process.env.E2E_MULTI_MODEL_NAME ?? "",
 }
+
+/** Unique, greppable suffix for data created by a run (`e2e_` prefix). */
+export const uniqueName = (prefix = "e2e"): string => `${prefix}_${Date.now().toString(36)}`
 
 /** Skip the whole describe when the live stack is not configured. */
 export function describeE2E(
@@ -37,6 +57,12 @@ export function describeE2E(
   build: () => void
 ): void {
   test.describe(title, () => {
+    if (E2E_REQUIRED && !E2E_ENABLED) {
+      test("E2E stack is configured", () => {
+        throw new Error("E2E_REQUIRED=1 but E2E_BASE_URL is not set")
+      })
+      return
+    }
     test.skip(!E2E_ENABLED, "Set E2E_BASE_URL (and credentials) to run Playwright flows")
     build()
   })
@@ -47,11 +73,18 @@ export async function loginAs(
   role: keyof typeof creds = "admin"
 ): Promise<void> {
   const { name, password } = creds[role]
-  test.skip(!name || !password, `Missing credentials for role ${role}`)
+  skipOrFail(!name || !password, `Missing credentials for role ${role}`)
 
   await page.goto("/login")
   await page.getByLabel(/name|username/i).fill(name)
   await page.getByLabel(/password/i).fill(password)
   await page.getByRole("button", { name: /sign in|log in/i }).click()
   await expect(page).not.toHaveURL(/\/login/)
+}
+
+/** Signs out through the sidebar user menu (the trigger shows the user name). */
+export async function logout(page: Page, userName: string): Promise<void> {
+  await page.getByRole("button", { name: new RegExp(userName, "i") }).first().click()
+  await page.getByRole("menuitem", { name: /sign out/i }).click()
+  await expect(page).toHaveURL(/\/login/)
 }

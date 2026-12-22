@@ -253,13 +253,15 @@ export default function RecordsPage() {
   useEffect(() => {
     const action = searchParams.get("action")
     if (!action || !currentModel) return
-    if (action === "new-record") {
+    if (action !== "new-record" && action !== "import-tsv") return
+    // Same gate as the buttons these links emulate: data-edit role and not archived.
+    if (!canEditData || isArchived) {
+      notify.info(isArchived ? ARCHIVED_REASON : "You don't have permission to add or import records")
+    } else if (action === "new-record") {
       setEditingRecord(null)
       setShowRecordForm(true)
-    } else if (action === "import-tsv") {
-      setShowImportSidebar(true)
     } else {
-      return
+      setShowImportSidebar(true)
     }
     // Strip only the action param; preserve shareable filter/sort state.
     const next = new URLSearchParams(searchParams.toString())

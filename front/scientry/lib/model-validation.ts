@@ -3,14 +3,17 @@ import type { ResearchFilter, ResearchModel } from "@/types"
 /** Mirrors `project-spec.json` (filter.type enum). */
 export const ATTRIBUTE_TYPES = ["text", "number", "date", "select"] as const
 
-/** Mirrors `server/helpers/schema.py::RESERVED_MODEL_KEYS` (matched case-insensitively). */
+/** Mirrors `server/helpers/schema.py::RESERVED_MODEL_KEYS` (exact case; `id` is additionally matched case-insensitively). */
 export const RESERVED_KEYS = [
   "project_id", "model_name", "item_id", "created_by", "created", "id", "pk", "_id", "_cls",
   "reference_id", "save", "update", "modify", "delete", "reload", "validate", "clean", "to_mongo",
+  "_data", "_fields", "_meta",
 ] as const
 
 export interface FieldErrors {
   key?: string
+  /** Non-blocking: a legacy key that would be rejected on a new attribute. */
+  keyWarning?: string
   type?: string
   choices?: string
   regex?: string
@@ -55,11 +58,24 @@ export function regexError(source: string | undefined): string | undefined {
   }
 }
 
-function fieldErrors(f: ResearchFilter, trimmedKey: string, count: number, reserved: Set<string>): FieldErrors {
+function fieldErrors(
+  f: ResearchFilter,
+  trimmedKey: string,
+  count: number,
+  reserved: Set<string>,
+  legacy: Set<string>
+): FieldErrors {
   const e: FieldErrors = {}
+  const lowerId = trimmedKey.toLowerCase() === "id" // never exempt, even for stored keys
+  const badName = reserved.has(trimmedKey) || lowerId
+    ? `"${trimmedKey}" is a reserved name`
+    : /^\$|\.|__/.test(trimmedKey)
+      ? "Name cannot start with $ nor contain . or __"
+      : undefined
   if (!trimmedKey) e.key = "Name is required"
-  else if (reserved.has(trimmedKey.toLowerCase())) e.key = `"${trimmedKey}" is a reserved name`
-  else if (/^[$_]|\.|__/.test(trimmedKey)) e.key = "Name cannot start with $ or _, nor contain . or __"
+  // Keys already stored on this model stay editable (production data); only new/renamed keys are checked.
+  else if (badName && !lowerId && legacy.has(trimmedKey)) e.keyWarning = `${badName} (kept because it already exists on this model)`
+  else if (badName) e.key = badName
   else if (count > 1) e.key = `"${trimmedKey}" is used more than once`
   if (!(ATTRIBUTE_TYPES as readonly string[]).includes(f.type)) e.type = "Unknown attribute type"
   if (f.type === "select") {
@@ -93,8 +109,13 @@ export function validateModel(model: ResearchModel, existingModels: ResearchMode
 
   const keys = model.fields.map((f) => (f.key ?? "").trim())
   const reserved = new Set<string>(RESERVED_KEYS)
+  const stored = originalName ? existingModels.find((m) => m.name === originalName) : undefined
+  const legacy = new Set((stored?.fields ?? []).map((f) => (f.key ?? "").trim()))
   model.fields.forEach((f, i) => {
-    out.fields.push(fieldErrors(f, keys[i], keys.filter((k) => k === keys[i]).length, reserved))
+    const e = fieldErrors(f, keys[i], keys.filter((k) => k === keys[i]).length, reserved, legacy)
+    // duplicates still block even for legacy keys
+    if (!e.key && keys[i] && keys.filter((k) => k === keys[i]).length > 1) e.key = `"${keys[i]}" is used more than once`
+    out.fields.push(e)
   })
 
   if (model.fields.length === 0) out.noFields = true
@@ -107,7 +128,7 @@ export function validateModel(model: ResearchModel, existingModels: ResearchMode
   if (out.reference) out.summary.push(out.reference)
   if (out.noFields) out.summary.push("Add at least one attribute")
   out.fields.forEach((e, i) =>
-    Object.values(e).forEach((msg) => msg && out.summary.push(`Attribute ${i + 1}: ${msg}`))
+    Object.entries(e).forEach(([k, msg]) => k !== "keyWarning" && msg && out.summary.push(`Attribute ${i + 1}: ${msg}`))
   )
   if (out.idFormat) out.summary.push(out.idFormat)
   return out

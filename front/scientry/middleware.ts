@@ -11,7 +11,7 @@ const publicRoutes = ["/login", "/unauthorized"]
 const adminRoutes = ["/admin/audit-logs"]
 
 // Routes that require edit access (admin or project_manager)
-const editAccessRoutes = ["/admin/users"]
+const editAccessRoutes = ["/admin/users", "/projects/new"]
 
 // Exact match or sub-path of a protected route (e.g. /admin/users/anything).
 function matchesRoute(pathname: string, pattern: string): boolean {
@@ -25,6 +25,14 @@ function matchesRoute(pathname: string, pattern: string): boolean {
  */
 function legacyVueRedirect(request: NextRequest): NextResponse | null {
   const { pathname } = request.nextUrl
+
+  // Vue `.../records/edit` has no Next page: land on the records list instead of a 404.
+  const editMatch = pathname.match(/^\/projects\/([^/]+)\/(?:models\/)?([^/]+)\/records\/edit\/?$/)
+  if (editMatch && editMatch[1] !== "new") {
+    const url = request.nextUrl.clone()
+    url.pathname = `/projects/${editMatch[1]}/models/${editMatch[2]}/records`
+    return NextResponse.redirect(url, 308)
+  }
 
   const modelMatch = pathname.match(
     /^\/projects\/([^/]+)\/([^/]+)(\/.*)?$/

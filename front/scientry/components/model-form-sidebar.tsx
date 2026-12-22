@@ -444,7 +444,7 @@ export function ModelFormSidebar() {
                 </div>
               ) : (
                 formData.fields.map((attr, index) => (
-                  <Card key={index} className={Object.values(errors.fields[index] ?? {}).some(Boolean) ? "border-destructive" : ""}>
+                  <Card key={index} className={Object.entries(errors.fields[index] ?? {}).some(([k, v]) => k !== "keyWarning" && v) ? "border-destructive" : ""}>
                     <CardHeader>
                       <div className="flex items-center justify-between">
                         <CardTitle className="text-sm">ATTRIBUTE {index + 1}</CardTitle>
@@ -474,6 +474,9 @@ export function ModelFormSidebar() {
                         />
                         {errors.fields[index]?.key && (
                           <small className="text-destructive">{errors.fields[index].key}</small>
+                        )}
+                        {errors.fields[index]?.keyWarning && (
+                          <small className="text-amber-700 dark:text-amber-300">{errors.fields[index].keyWarning}</small>
                         )}
                       </div>
 

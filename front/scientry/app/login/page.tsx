@@ -12,6 +12,7 @@ import { login } from "@/lib/api"
 import { checkUser } from "@/lib/auth"
 import { notify } from "@/lib/notify"
 import { useAuth } from "@/contexts/auth-context"
+import { clearSwrCache } from "@/lib/swr-config"
 import { ApiError } from "@/lib/api-client"
 
 /**
@@ -59,6 +60,7 @@ export default function LoginPage() {
 
     try {
       await login(name, password)
+      await clearSwrCache()
       await checkAuth()
       notify.success("Signed in")
       router.replace(safeRedirect(searchParams.get("redirect")))
