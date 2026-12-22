@@ -60,3 +60,15 @@ Link upload page (undefined handlers), "Use as template" modal, quick create-pro
 Next.js: 9 shallow e2e smoke specs, skipped without `E2E_BASE_URL`, admin only. 23 unit tests. No coverage of user CRUD,
 archive/clone, model edit/delete, record filters/grid edit, real TSV import/export, link delete, audit, PM/DM roles.
 Backend: 503 pytest tests (mongomock only).
+
+## Status (updated after fix rounds on `dev`)
+
+- B1-B8 fixed (server `15c3b4e`, front `904291d`). Not run in a browser; back-end tested on mongomock only.
+- Also fixed: `/projects/new` role guard, `?action=` deep-link gating, legacy `records/edit` redirect, identity refresh after
+  creating a project or editing your own account, SWR cache cleared on login/logout, PM privilege escalation on `projects`,
+  last-admin protection, `/lookup` scoping, audit ISO dates, model-key rules aligned client/server with legacy keys grandfathered.
+- Production data: `server/db/` is identical to `master`. Known consequence: `created` defaults stay frozen at server start.
+- Before deploying: back up the `User` collection (password hashing is one-way), and run `python server/tools/check_models.py`
+  against production (read-only) to see which stored models the new validation would reject.
+- Still open: phone layout, legacy comma-string/number rows (needs a migration decision), PDF preview, delete-cascade warnings,
+  password reset UI, server-side archived read-only, new e2e specs 10-13 (written, never executed), `ResearchHub`/`Scientry` naming.
