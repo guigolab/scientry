@@ -12,14 +12,10 @@
         </div>
         <div class="row justify-center align-center">
             <div class="flex">
-                <VaButton @click="goToHome" preset="primary">
-                    Go to Home
-                </VaButton>
+                <Button @click="goToHome" label="Go to Home" />
             </div>
             <div class="flex">
-                <VaButton @click="goToLogin" preset="secondary">
-                    Go to Login
-                </VaButton>
+                <Button @click="goToLogin" outlined label="Go to Login" />
             </div>
         </div>
     </div>
@@ -27,6 +23,7 @@
 
 <script setup lang="ts">
 import { useRouter } from 'vue-router'
+import Button from 'primevue/button'
 
 const router = useRouter()
 

@@ -1,27 +1,30 @@
 <template>
-    <VaModal closeable hide-default-actions fixed-layout v-model="recordStore.showReportModal">
+    <Dialog 
+        v-model:visible="recordStore.showReportModal" 
+        :modal="true"
+        :closable="true"
+        :dismissableMask="true"
+        :style="{ width: '70rem' }"
+        :breakpoints="{ '960px': '90vw', '640px': '95vw' }"
+    >
         <template #header>
-            <div class="row align-center justify-space-between">
-                <div class="flex">
-                    <div class="row justify-space-between align-center">
-                        <div class="flex">
-                            <h3 class="va-h3">
-                                Export Records to TSV
-                            </h3>
-                        </div>
-                        <div class="flex">
-                            <VaIcon color="textPrimary" size="large" class="flex" name="fa-file-export" />
-                        </div>
-                    </div>
-                    <p class="va-text-secondary">
-                        Select the fields you want to include in the exported TSV file.
-                        Fields from the current model and reference models are available.
+            <div class="modal-header-content">
+                <div class="header-icon">
+                    <i class="pi pi-file-export" style="font-size: 1.5rem;"></i>
+                </div>
+                <div class="header-text">
+                    <h3 class="va-h3 mb-1">Export Records to TSV</h3>
+                    <p class="va-text-secondary mb-0">
+                        Select the fields you want to include in the exported file
                     </p>
                 </div>
             </div>
         </template>
-        <VaInnerLoading :loading="recordStore.isTSVLoading">
-            <div class="export-modal-content">
+        <div v-if="recordStore.isTSVLoading" class="loading-overlay">
+            <ProgressSpinner />
+        </div>
+        <div :class="{ 'loading-content': recordStore.isTSVLoading }">
+            <div class="export-modal-content layout va-gutter-5 fluid">
                 <!-- Compact Header with Quick Actions -->
                 <div class="row align-center justify-space-between mb-3">
                     <div class="flex">
@@ -30,112 +33,116 @@
                         </p>
                     </div>
                     <div class="flex row" style="gap: 8px;">
-                        <VaButton preset="secondary" size="small" @click="selectCurrentModelFields"
-                            :disabled="isCurrentModelFullySelected">
-                            <VaIcon name="fa-check" size="small" style="margin-right: 4px;" />
-                            Current Only
-                        </VaButton>
-                        <VaButton preset="secondary" size="small" @click="selectAllFields"
-                            :disabled="isAllFieldsSelected">
-                            <VaIcon name="fa-check-double" size="small" style="margin-right: 4px;" />
-                            All Fields
-                        </VaButton>
+                        <Button 
+                            outlined
+                            size="small" 
+                            @click="selectCurrentModelFields"
+                            :disabled="isCurrentModelFullySelected"
+                            label="Current Only"
+                        >
+                            <i class="pi pi-check" style="font-size: 0.875rem; margin-right: 4px;"></i>
+                        </Button>
+                        <Button 
+                            outlined
+                            size="small" 
+                            @click="selectAllFields"
+                            :disabled="isAllFieldsSelected"
+                            label="All Fields"
+                        >
+                            <i class="pi pi-check" style="font-size: 0.875rem; margin-right: 4px;"></i>
+                        </Button>
                     </div>
                 </div>
 
                 <!-- Tabs for Models -->
-                <VaTabs v-model="activeTab" grow>
-                    <template #tabs>
-                        <!-- Current Model Tab -->
-                        <VaTab name="current">
+                <TabView v-model:activeIndex="activeTabIndex">
+                    <!-- Current Model Tab -->
+                    <TabPanel>
+                        <template #header>
                             <div class="tab-label">
-                                <VaIcon name="fa-cube" size="small" />
+                                <i class="pi pi-cube" style="font-size: 0.875rem;"></i>
                                 <span>{{ props.modelName }}</span>
-                                <VaChip v-if="currentModelFieldCount > 0" size="small" color="success"
-                                    style="margin-left: 6px;">
-                                    {{ currentModelFieldCount }}
-                                </VaChip>
+                                <Chip v-if="currentModelFieldCount > 0" :label="String(currentModelFieldCount)" severity="success" size="small" style="margin-left: 6px;" />
                             </div>
-                        </VaTab>
-
-                        <!-- Reference Model Tabs -->
-                        <template v-for="refModel in referenceModels" :key="refModel?.name || ''">
-                            <VaTab v-if="refModel && refModel.name" :name="refModel.name">
-                                <div class="tab-label">
-                                    <VaIcon name="fa-link" size="small" />
-                                    <span>{{ refModel.name }}</span>
-                                    <VaChip v-if="getReferenceFieldCount(refModel.name) > 0" size="small"
-                                        color="success" style="margin-left: 6px;">
-                                        {{ getReferenceFieldCount(refModel.name) }}
-                                    </VaChip>
-                                </div>
-                            </VaTab>
                         </template>
-                    </template>
-                </VaTabs>
-                <VaDivider style="margin-top:0; margin-bottom: 16px;"></VaDivider>
-
-                <!-- Tab Content -->
-                <div class="tab-content">
-                    <!-- Current Model Content -->
-                    <div v-if="activeTab === 'current'" class="fields-tab-content">
-                        <div v-if="currentModelFields.length === 0" class="va-text-secondary"
-                            style="text-align: center; padding: 20px;">
-                            No fields available for this model
-                        </div>
-                        <div v-else class="fields-grid">
-                            <div v-for="field in currentModelFields" :key="field?.key || ''" class="field-checkbox">
-                                <VaCheckbox :model-value="isFieldSelected(props.modelName, field.key)"
-                                    @update:model-value="toggleField(props.modelName, field.key)"
-                                    :label="field?.key || ''">
-                                    <template v-if="field?.description" #label>
-                                        <div class="field-label">
+                        <div class="fields-tab-content">
+                            <div v-if="currentModelFields.length === 0" class="va-text-secondary"
+                                style="text-align: center; padding: 20px;">
+                                No fields available for this model
+                            </div>
+                            <div v-else class="fields-grid">
+                                <div v-for="field in currentModelFields" :key="field?.key || ''" class="field-checkbox">
+                                    <div class="checkbox-wrapper">
+                                        <Checkbox 
+                                            :inputId="`field-${props.modelName}-${field.key}`"
+                                            :modelValue="isFieldSelected(props.modelName, field.key)"
+                                            @update:modelValue="toggleField(props.modelName, field.key)"
+                                            :binary="true"
+                                        />
+                                        <label :for="`field-${props.modelName}-${field.key}`" class="field-label">
                                             <span class="field-name">{{ field.key }}</span>
-                                            <p class="field-description">{{ field.description }}</p>
-                                        </div>
-                                    </template>
-                                </VaCheckbox>
-                            </div>
-                            <div v-if="props.hasReference" class="field-checkbox">
-                                <VaCheckbox :model-value="isFieldSelected(props.modelName, 'reference_id')"
-                                    @update:model-value="toggleField(props.modelName, 'reference_id')"
-                                    label="Reference ID">
-                                </VaCheckbox>
+                                            <p v-if="field?.description" class="field-description">{{ field.description }}</p>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div v-if="props.hasReference" class="field-checkbox">
+                                    <div class="checkbox-wrapper">
+                                        <Checkbox 
+                                            :inputId="`field-${props.modelName}-reference_id`"
+                                            :modelValue="isFieldSelected(props.modelName, 'reference_id')"
+                                            @update:modelValue="toggleField(props.modelName, 'reference_id')"
+                                            :binary="true"
+                                        />
+                                        <label :for="`field-${props.modelName}-reference_id`" class="field-label">Reference ID</label>
+                                    </div>
+                                </div>
                             </div>
                         </div>
-                    </div>
+                    </TabPanel>
 
-                    <!-- Reference Models Content -->
+                    <!-- Reference Models Tabs -->
                     <template v-for="refModel in referenceModels" :key="refModel?.name || ''">
-                        <div v-if="refModel && refModel.name && activeTab === refModel.name" class="fields-tab-content">
+                        <TabPanel v-if="refModel && refModel.name">
+                        <template #header>
+                            <div class="tab-label">
+                                <i class="pi pi-link" style="font-size: 0.875rem;"></i>
+                                <span>{{ refModel.name }}</span>
+                                <Chip v-if="getReferenceFieldCount(refModel.name) > 0" :label="String(getReferenceFieldCount(refModel.name))" severity="success" size="small" style="margin-left: 6px;" />
+                            </div>
+                        </template>
+                        <div class="fields-tab-content">
                             <div v-if="!refModel.fields || refModel.fields.length === 0" class="va-text-secondary"
                                 style="text-align: center; padding: 20px;">
                                 No fields available for this reference model
                             </div>
                             <div v-else class="fields-grid">
                                 <div v-for="field in refModel.fields" :key="field?.key || ''" class="field-checkbox">
-                                    <VaCheckbox :model-value="isFieldSelected(refModel.name, field.key)"
-                                        @update:model-value="toggleField(refModel.name, field.key)"
-                                        :label="field?.key || ''">
-                                        <template v-if="field?.description" #label>
-                                            <div class="field-label">
-                                                <span class="field-name">{{ field.key }}</span>
-                                                <p class="field-description">{{ field.description }}</p>
-                                            </div>
-                                        </template>
-                                    </VaCheckbox>
+                                    <div class="checkbox-wrapper">
+                                        <Checkbox 
+                                            :inputId="`field-${refModel.name}-${field.key}`"
+                                            :modelValue="isFieldSelected(refModel.name, field.key)"
+                                            @update:modelValue="toggleField(refModel.name, field.key)"
+                                            :binary="true"
+                                        />
+                                        <label :for="`field-${refModel.name}-${field.key}`" class="field-label">
+                                            <span class="field-name">{{ field.key }}</span>
+                                            <p v-if="field?.description" class="field-description">{{ field.description }}</p>
+                                        </label>
+                                    </div>
                                 </div>
                             </div>
                         </div>
+                        </TabPanel>
                     </template>
-                </div>
+                </TabView>
+
 
                 <!-- Compact Summary and Options -->
-                <VaDivider class="my-3" />
+                <Divider class="my-3" />
                 <div class="row align-center justify-space-between">
                     <div class="flex">
                         <div v-if="totalSelectedFields > 0" class="summary-compact">
-                            <VaIcon name="fa-list-check" color="success" size="small" style="margin-right: 6px;" />
+                            <i class="pi pi-list" style="font-size: 0.875rem; color: var(--p-success-color); margin-right: 6px;"></i>
                             <span class="va-text-secondary">
                                 <strong>{{ totalSelectedFields }}</strong> field{{ totalSelectedFields !== 1 ? 's' : ''
                                 }} selected
@@ -150,24 +157,62 @@
                         </span>
                     </div>
                     <div class="flex">
-                        <VaCheckbox v-model="applyFilters" size="small" label="Apply current filters">
-                        </VaCheckbox>
+                        <div class="checkbox-wrapper">
+                            <Checkbox 
+                                inputId="apply-filters-export"
+                                v-model="applyFilters" 
+                                :binary="true"
+                            />
+                            <label for="apply-filters-export" class="checkbox-label">Apply current filters</label>
+                        </div>
                     </div>
                 </div>
             </div>
-        </VaInnerLoading>
+        </div>
         <template #footer>
             <div class="row justify-end">
-                <VaButton :disabled="totalSelectedFields === 0" @click="downloadData">Export TSV</VaButton>
+                <Button :disabled="totalSelectedFields === 0" @click="downloadData" label="Export TSV" />
             </div>
         </template>
-    </VaModal>
+    </Dialog>
 </template>
 <style scoped>
+.modal-header-content {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.header-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    background: linear-gradient(135deg, rgba(var(--va-primary-rgb), 0.15) 0%, rgba(var(--va-primary-rgb), 0.1) 100%);
+    border-radius: 12px;
+}
+
+.header-text h3 {
+    margin: 0;
+}
+
 .export-modal-content {
     max-height: 70vh;
     display: flex;
     flex-direction: column;
+}
+
+@media (max-width: 480px) {
+    .modal-header-content {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .header-icon {
+        width: 48px;
+        height: 48px;
+    }
 }
 
 
@@ -177,12 +222,23 @@
     gap: 6px;
 }
 
-.tab-content {
-    min-height: 300px;
-    max-height: 400px;
-    overflow-y: auto;
-    overflow-x: hidden;
-    flex: 1;
+.loading-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.8);
+    z-index: 10;
+    border-radius: 8px;
+}
+
+.loading-content {
+    opacity: 0.5;
+    pointer-events: none;
 }
 
 .fields-tab-content {
@@ -199,8 +255,17 @@
     padding: 2px 0;
 }
 
-.field-checkbox :deep(.va-checkbox) {
-    margin-bottom: 0;
+.checkbox-wrapper {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+}
+
+.checkbox-label {
+    font-size: 0.9375rem;
+    color: var(--p-text-color);
+    cursor: pointer;
+    flex: 1;
 }
 
 .field-label {
@@ -237,6 +302,14 @@ import { useRecordStore } from '../../stores/record-store';
 import { useModelStore } from '../../stores/model-store';
 import { useProjectStore } from '../../stores/project-store';
 import { ResearchModel, ResearchFilter } from '../../data/types';
+import TabView from 'primevue/tabview';
+import TabPanel from 'primevue/tabpanel';
+import Checkbox from 'primevue/checkbox';
+import Chip from 'primevue/chip';
+import ProgressSpinner from 'primevue/progressspinner';
+import Divider from 'primevue/divider';
+import Button from 'primevue/button';
+import Dialog from 'primevue/dialog';
 
 const props = defineProps<{
     projectId: string,
@@ -248,7 +321,7 @@ const recordStore = useRecordStore()
 const modelStore = useModelStore()
 const projectStore = useProjectStore()
 const applyFilters = ref(true)
-const activeTab = ref<string>('current')
+const activeTabIndex = ref<number>(0)
 
 // Track selected fields by model name - ensure reactivity
 const selectedFieldsByModel = ref<Record<string, string[]>>({})

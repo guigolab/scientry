@@ -1,10 +1,45 @@
-@import 'vuestic-ui/dist/styles/index.css';
-
-.va-input,
-.va-select {
-  width: 100%;
-}
+/* Vuestic-UI styles removed - using PrimeVue instead */
+/* This file kept for backward compatibility but no longer imports vuestic-ui */
 
 .fill-height {
   height: 100%;
+}
+
+/* Layout utilities - replacing vuestic-ui layout classes */
+.layout {
+  display: flex;
+  flex-direction: column;
+}
+
+.layout.fluid {
+  width: 100%;
+}
+
+.va-gutter-5 {
+  gap: 1.25rem;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+/* Removed .flex class - conflicts with Tailwind's .flex utility */
+/* Use Tailwind's flex-1 class instead: class="flex-1" */
+
+.align-center {
+  align-items: center;
+}
+
+.align-end {
+  align-items: flex-end;
+}
+
+.justify-space-between {
+  justify-content: space-between;
+}
+
+.justify-end {
+  justify-content: flex-end;
 }

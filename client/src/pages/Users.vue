@@ -1,77 +1,150 @@
 <template>
-    <div>
-        <div class="row align-end justify-space-between">
-            <div class="flex">
-                <h1 class="va-h1">Users</h1>
-                <p class="va-text-secondary">
-                    List of users
-                </p>
-            </div>
-        </div>
-        <div class="row">
-            <div class="flex lg12 md12 sm12 xs12">
-                <VaCard>
-                    <VaCardContent>
-                        <div class="row justify-space-between">
-                            <div class="flex">
-                                <VaInput v-model="searchForm.filter" placeholder="Search User" clearable>
-                                </VaInput>
-                            </div>
-                            <div class="flex">
-                                <VaButton @click="createUser" icon="add">New User</VaButton>
-                            </div>
+    <div class="users-page">
+        <!-- Modern Toolbar -->
+        <PageToolbar>
+            <ToolbarGroup label="Search" icon="fa-search">
+                <span class="p-input-icon-left" style="width: 100%;">
+                    <i class="pi pi-search" />
+                    <InputText 
+                        v-model="searchForm.filter" 
+                        placeholder="Search by name..." 
+                        class="w-full"
+                    />
+                </span>
+            </ToolbarGroup>
+        </PageToolbar>
+
+        <!-- Users Table -->
+        <DataTableCard
+            show-footer
+            :total="total"
+            :current-page="offset"
+            @update:current-page="offset = $event"
+            :total-pages="Math.ceil(total / searchForm.limit)"
+        >
+            <DataTable 
+                class="clean-table"
+                stripedRows
+                :loading="isLoading" 
+                :value="userStore.users"
+            >
+                <Column field="name" header="Name">
+                    <template #header>
+                        <div class="table-header">
+                            <i class="pi pi-user" style="font-size: 0.875rem;"></i>
+                            <span>Name</span>
                         </div>
-                        <VaDataTable hoverable :loading="isLoading" :items="userStore.users"
-                            :columns="['name', 'projects', 'role', 'actions']">
-                            <template #cell(actions)="{ rowData }">
-                                <div>
-                                    <VaButton :disabled="rowData.role === 'admin' && gStore.user.role !== 'admin'"
-                                        @click="editUser(rowData)" preset="plain" icon="edit" />
-                                    <VaButton :disabled="gStore.user.role !== 'admin'" @click="triggerDelete(rowData)"
-                                        preset="plain" icon="delete" color="danger" class="ml-3" />
-                                </div>
-                            </template>
-                            <template #cell(projects)="{ rowData }">
-                                <div style="max-width: 250px; display: flex; flex-wrap: wrap; gap: 4px;">
-                                    <VaChip v-for="project in rowData.projects" :key="project" size="small"
-                                        color="backgroundElement">
-                                        {{ project }}
-                                    </VaChip>
-                                </div>
-                            </template>
-                            <template #cell(role)="{ rowData }">
-                                <VaChip size="small" color="primary">
-                                    {{ rowData.role }}
-                                </VaChip>
-                            </template>
-                        </VaDataTable>
-                    </VaCardContent>
-                    <VaCardContent>
-                        <div class="row justify-center">
-                            <div class="flex">
-                                <VaPagination v-model="offset" :page-size="searchForm.limit" :total="total"
-                                    :visible-pages="3" buttons-preset="primary" gapped />
-                            </div>
+                    </template>
+                    <template #body="{ data }">
+                        <span class="user-name-cell">{{ data.name }}</span>
+                    </template>
+                </Column>
+
+                <Column field="role" header="Role">
+                    <template #header>
+                        <div class="table-header">
+                            <i class="pi pi-shield" style="font-size: 0.875rem;"></i>
+                            <span>Role</span>
                         </div>
-                    </VaCardContent>
-                </VaCard>
-            </div>
-        </div>
+                    </template>
+                    <template #body="{ data }">
+                        <Chip size="small" :severity="getRoleColor(data.role)">
+                            <i :class="getRoleIcon(data.role)" class="mr-1" style="font-size: 0.75rem;"></i>
+                            {{ formatRole(data.role) }}
+                        </Chip>
+                    </template>
+                </Column>
+
+                <Column field="projects" header="Projects">
+                    <template #header>
+                        <div class="table-header">
+                            <i class="pi pi-folder" style="font-size: 0.875rem;"></i>
+                            <span>Projects</span>
+                        </div>
+                    </template>
+                    <template #body="{ data }">
+                        <div class="projects-chips">
+                            <Chip 
+                                v-for="project in data.projects?.slice(0, 3)" 
+                                :key="project" 
+                                size="small"
+                                severity="secondary"
+                            >
+                                {{ project }}
+                            </Chip>
+                            <Chip 
+                                v-if="data.projects?.length > 3"
+                                size="small"
+                                severity="info"
+                            >
+                                +{{ data.projects.length - 3 }}
+                            </Chip>
+                        </div>
+                    </template>
+                </Column>
+
+                <Column field="actions" header="Actions">
+                    <template #header>
+                        <div class="table-header table-header-center">
+                            <i class="pi pi-ellipsis-h" style="font-size: 0.875rem;"></i>
+                        </div>
+                    </template>
+                    <template #body="{ data }">
+                        <div class="actions-cell">
+                            <Button 
+                                :disabled="data.role === 'admin' && gStore.user.role !== 'admin'"
+                                @click="editUser(data)" 
+                                text
+                                icon="pi pi-pencil"
+                                size="small"
+                                v-tooltip="'Edit user'"
+                            />
+                            <Button 
+                                :disabled="gStore.user.role !== 'admin'" 
+                                @click="triggerDelete(data)"
+                                text
+                                icon="pi pi-trash" 
+                                severity="danger"
+                                size="small"
+                                v-tooltip="'Delete user'"
+                            />
+                        </div>
+                    </template>
+                </Column>
+            </DataTable>
+        </DataTableCard>
+
+        <!-- Modals -->
         <UserFormModal />
         <ConfirmDeleteModal @confirmDelete="deleteUser" :idToDelete="idToDelete" icon="person" />
     </div>
 </template>
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue';
-import UserFormModal from '../components/modals/UserFormModal.vue'
+import InputText from 'primevue/inputtext'
+import Button from 'primevue/button'
+import Chip from 'primevue/chip'
+import DataTable from 'primevue/datatable'
+import Column from 'primevue/column'
+import { computed, reactive, ref, watch, defineAsyncComponent } from 'vue';
 import { useUserStore } from '../stores/user-store'
-import ConfirmDeleteModal from '../components/modals/ConfirmDeleteModal.vue';
 import { useGlobalStore } from '../stores/global-store';
+import { PageToolbar, ToolbarGroup, DataTableCard } from '../components/layout';
+
+// Lazy load modals - only load when needed
+const UserFormModal = defineAsyncComponent(() => import('../components/modals/UserFormModal.vue'));
+const ConfirmDeleteModal = defineAsyncComponent(() => import('../components/modals/ConfirmDeleteModal.vue'));
 
 const userStore = useUserStore()
 const gStore = useGlobalStore()
 const isLoading = ref(false)
 const idToDelete = ref('')
+
+const columns = [
+    { key: 'name', label: 'Name', sortable: true },
+    { key: 'role', label: 'Role' },
+    { key: 'projects', label: 'Projects' },
+    { key: 'actions', label: 'Actions' }
+]
 
 const initSearchForm = {
     offset: 0,
@@ -119,4 +192,74 @@ async function deleteUser() {
     await userStore.fetchUsers(searchForm)
 }
 
+function getRoleColor(role: string): string {
+    const colors: Record<string, string> = {
+        admin: 'danger',
+        project_manager: 'warning',
+        researcher: 'info'
+    }
+    return colors[role] || 'primary'
+}
+
+function getRoleIcon(role: string): string {
+    const icons: Record<string, string> = {
+        admin: 'pi pi-shield',
+        project_manager: 'pi pi-users',
+        researcher: 'pi pi-search'
+    }
+    return icons[role] || 'pi pi-user'
+}
+
+function formatRole(role: string): string {
+    return role.split('_').map(word => 
+        word.charAt(0).toUpperCase() + word.slice(1)
+    ).join(' ')
+}
+
 </script>
+
+<style scoped>
+/* Users Page */
+.users-page {
+    width: 100%;
+}
+
+/* Cell Styles */
+.user-name-cell {
+    font-weight: 600;
+    color: var(--va-primary);
+}
+
+.projects-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+    max-width: 300px;
+}
+
+.actions-cell {
+    display: flex;
+    gap: 0.375rem;
+    align-items: center;
+    justify-content: center;
+}
+
+/* Utilities */
+.mr-1 {
+    margin-right: 0.25rem;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+    .projects-chips {
+        max-width: 100%;
+    }
+}
+
+@media (max-width: 480px) {
+    .actions-cell {
+        flex-direction: column;
+        gap: 0.25rem;
+    }
+}
+</style>

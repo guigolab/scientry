@@ -1,6 +1,12 @@
-<template>
+<script setup lang="ts">
+import Toast from 'primevue/toast'
+import ModelFormSidebar from './components/ModelFormSidebar.vue'
+</script>
 
-  <router-view></router-view>
+<template>
+  <Toast />
+  <router-view />
+  <ModelFormSidebar />
 </template>
 
 <style lang="scss">
@@ -10,26 +16,21 @@
   font-family: 'Source Sans Pro', Avenir, Helvetica, Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  color: #2c3e50;
+  color: #1e293b;
+}
+
+html {
+  background-color: #f4f7fa;
 }
 
 body {
   margin: 0;
+  background-color: #f4f7fa;
 }
 
-.pt-0 {
-  padding-top: 0;
-}
 
-.p-0 {
-  padding: 0;
-}
-
-.p-6 {
-  padding: 6px;
-}
-
-.va-dropdown__content.va-select-dropdown__content.va-dropdown__content-wrapper {
+/* PrimeVue OverlayPanel z-index override if needed */
+.p-overlaypanel {
   z-index: 101 !important;
 }
 
@@ -38,7 +39,7 @@ body {
 }
 
 .row-equal .flex {
-  .va-card {
+  .p-card {
     height: 100%;
   }
 }

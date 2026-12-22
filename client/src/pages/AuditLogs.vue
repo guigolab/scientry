@@ -1,139 +1,152 @@
 <template>
-  <div>
-    <div class="row align-end justify-space-between">
-      <div class="flex">
-        <h1 class="va-h1">Audit Logs</h1>
-        <p class="va-text-secondary">
-          Track changes across the system
-        </p>
-      </div>
-    </div>
-    <div class="row">
-      <div class="flex lg12 md12 sm12 xs12">
-        <VaCard>
-          <VaCardContent>
-            <div class="row align-center justify-space-between">
-              <div class="flex">
-                <div class="row">
-                  <div class="flex">
-                    <VaSelect
-                      v-model="searchForm.document_type"
-                      :options="documentTypeOptions"
-                      placeholder="Document Type"
-                      clearable
-                    />
-                  </div>
-                  <div class="flex">
-                    <VaInput
-                      v-model="searchForm.document_id"
-                      placeholder="Search by Document ID"
-                      clearable
-                    />
-                  </div>
-                  <div class="flex">
-                    <VaSelect
-                      :options="projects"
-                      v-model="searchForm.project_id"
-                      placeholder="Search by Project ID"
-                      clearable
-                    />
-                  </div>
-                  <div class="flex">
-                    <VaSelect
-                      :options="users"
-                      v-model="searchForm.user"
-                      placeholder="Search by User"
-                      clearable
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-            <VaDataTable
-              :items="auditStore.auditLogs"
-              :columns="columns"
-              :loading="auditStore.loading"
-            >
-              <!-- Action Column -->
-              <template #cell(action)="{ value }">
-                <VaChip size="small" :color="getActionColor(value)">
-                  {{ value }}
-                </VaChip>
-              </template>
-              <!-- Project ID Column -->
-              <template #cell(project_id)="{ value }">
-                <VaChip size="small" color="backgroundElement">
-                  {{ value }}
-                </VaChip>
-              </template>
-              <!-- Document Type Column -->
-              <template #cell(document_type)="{ value }">
-                <VaChip size="small" color="info">
-                  {{ value }}
-                </VaChip>
-              </template>
+  <div class="audit-logs-page">
+    <!-- Modern Toolbar -->
+    <PageToolbar>
+      <ToolbarGroup label="Type" icon="fa-file">
+        <span class="p-input-icon-left" style="width: 100%;">
+          <i class="pi pi-file" />
+          <Dropdown
+            v-model="searchForm.document_type"
+            :options="documentTypeOptions"
+            placeholder="All Types"
+            class="w-full filter-select"
+            showClear
+          />
+        </span>
+      </ToolbarGroup>
 
-              <!-- Changes Column -->
-              <template #cell(changes)="{ rowData }">
-                <VaButton
-                  size="small"
-                  @click="showChanges(rowData)"
-                >
-                  View Changes
-                </VaButton>
-              </template>
+      <ToolbarGroup label="Document ID" icon="fa-search">
+        <span class="p-input-icon-left" style="width: 100%;">
+          <i class="pi pi-search" />
+          <InputText
+            v-model="searchForm.document_id"
+            placeholder="Search ID..."
+            class="w-full filter-input"
+          />
+        </span>
+      </ToolbarGroup>
 
-              <!-- Created Column -->
-              <template #cell(timestamp.$date)="{ value }">
-                {{ formatDate(value) }}
-              </template>
-            </VaDataTable>
-          </VaCardContent>
-          <VaCardContent>
-            <div class="row justify-space-between align-center">
-              <div class="flex">
-                Results: {{ auditStore.totalLogs }}
-              </div>
-              <div class="flex">
-                <div class="row justify-center">
-                  <div class="flex">
-                    <VaPagination
-                      v-model="offset"
-                      :page-size="limit"
-                      :total="auditStore.totalLogs"
-                      :visible-pages="3"
-                      buttons-preset="primary"
-                      gapped
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </VaCardContent>
-        </VaCard>
-      </div>
-    </div>
+      <ToolbarGroup label="Project" icon="fa-folder">
+        <span class="p-input-icon-left" style="width: 100%;">
+          <i class="pi pi-folder" />
+          <Dropdown
+            :options="projects"
+            v-model="searchForm.project_id"
+            placeholder="All Projects"
+            class="w-full filter-select"
+            showClear
+          />
+        </span>
+      </ToolbarGroup>
 
-    <!-- Changes Modal -->
-    <VaModal
-      v-model="showChangesModal"
-      title="Changes"
-      :message="''"
+      <ToolbarGroup label="User" icon="fa-user">
+        <span class="p-input-icon-left" style="width: 100%;">
+          <i class="pi pi-user" />
+          <Dropdown
+            :options="users"
+            v-model="searchForm.user"
+            placeholder="All Users"
+            class="w-full filter-select"
+            showClear
+          />
+        </span>
+      </ToolbarGroup>
+    </PageToolbar>
+
+    <!-- Audit Logs Table -->
+    <DataTableCard
+      show-footer
+      :total="auditStore.totalLogs"
+      :current-page="offset"
+      @update:current-page="offset = $event"
+      :total-pages="Math.ceil(auditStore.totalLogs / limit)"
+    >
+      <DataTable
+        :value="auditStore.auditLogs"
+        :loading="auditStore.loading"
+        class="clean-table"
+        stripedRows
+      >
+        <Column field="timestamp.$date" header="Date">
+          <template #body="{ data }">
+            {{ formatDate(data['timestamp.$date']) }}
+          </template>
+        </Column>
+
+        <Column field="user" header="User" />
+
+        <Column field="action" header="Action">
+          <template #body="{ data }">
+            <Chip size="small" :severity="getActionColor(data.action)">
+              {{ data.action }}
+            </Chip>
+          </template>
+        </Column>
+
+        <Column field="document_type" header="Document Type">
+          <template #body="{ data }">
+            <Chip size="small" severity="info">
+              {{ data.document_type }}
+            </Chip>
+          </template>
+        </Column>
+
+        <Column field="document_id" header="Document ID" />
+
+        <Column field="project_id" header="Project ID">
+          <template #body="{ data }">
+            <Chip size="small" severity="secondary">
+              {{ data.project_id }}
+            </Chip>
+          </template>
+        </Column>
+
+        <Column field="changes" header="Changes">
+          <template #body="{ data }">
+            <Button
+              size="small"
+              @click="showChanges(data)"
+              label="View Changes"
+            />
+          </template>
+        </Column>
+      </DataTable>
+    </DataTableCard>
+
+    <!-- Modals -->
+    <Dialog
+      v-model:visible="showChangesModal"
+      :modal="true"
+      :closable="true"
+      :dismissableMask="true"
+      header="Changes"
+      :style="{ width: '70rem' }"
+      :breakpoints="{ '960px': '90vw', '640px': '95vw' }"
     >
       <AuditDiff
         :previous="selectedChanges.previous_object"
         :current="selectedChanges.new_object"
       />
-    </VaModal>
+    </Dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, reactive, watch, onMounted } from 'vue'
+import InputText from 'primevue/inputtext'
+import Dropdown from 'primevue/dropdown'
+import Button from 'primevue/button'
+import Chip from 'primevue/chip'
+import DataTable from 'primevue/datatable'
+import Column from 'primevue/column'
+import Dialog from 'primevue/dialog'
+import { ref, computed, reactive, watch, onMounted, defineAsyncComponent } from 'vue'
 import { useAuditStore } from '../stores/audit-store'
-import AuditDiff from '../components/AuditDiff.vue'
 import AuthService from '../services/clients/AuthService'
 import ProjectService from '../services/clients/ProjectService'
+import { PageToolbar, ToolbarGroup, DataTableCard } from '../components/layout'
+
+// Lazy load AuditDiff - only used when viewing changes
+const AuditDiff = defineAsyncComponent(() => import('../components/AuditDiff.vue'))
 
 const auditStore = useAuditStore()
 const limit = 10
@@ -240,11 +253,27 @@ onMounted(async () => {
   await getUsers()
   await getProjects()
 })
-
 </script>
 
 <style scoped>
-.va-h1 {
-  margin-bottom: 0.5rem;
+/* Audit Logs Page */
+.audit-logs-page {
+  width: 100%;
 }
-</style> 
+
+/* Filter Controls */
+.filter-select,
+.filter-input {
+  width: 100%;
+  min-width: 180px;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .filter-select,
+  .filter-input {
+    min-width: 100%;
+  }
+}
+</style>
+ 

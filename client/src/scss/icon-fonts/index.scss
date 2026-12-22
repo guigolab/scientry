@@ -1,13 +1,7 @@
-// These fonts were originally provided by http://weloveiconfonts.com.
-// We decided to add these into package after https ceased to work due to lack of support on their side.
-@import 'brandico/brandico';
-@import 'entypo/entypo';
-@import 'fontelico/fontelico';
-@import 'iconicstroke/iconicstroke';
-@import 'maki/maki';
-@import 'openwebicons/openwebicons';
-@import 'zocial/zocial';
-@import 'vuestic-icons/vuestic-icons';
-@import 'glyphicons/glyphicons';
+// Only import FontAwesome - the icon library actively used in the application
+// Removed 10 unused icon font libraries to reduce bundle size by ~500 KB
 @import 'font-awesome/font-awesome';
-@import 'ionicons/ionicons';
+
+// If you need additional icon fonts in the future, uncomment only what you use:
+// @import 'ionicons/ionicons';
+// @import 'vuestic-icons/vuestic-icons';

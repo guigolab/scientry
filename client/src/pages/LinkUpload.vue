@@ -8,81 +8,116 @@
                     </h3>
                 </div>
                 <div class="flex">
-                    <VaButton @click="goBack()" color="textPrimary" preset="primary">Back</VaButton>
+                    <Button @click="goBack()" label="Back" />
                 </div>
             </div>
             <div class="layout fluid va-gutter-5">
-                <VaForm ref="linkForm">
+                <form ref="linkForm">
                     <div class="row">
                         <div class="flex lg12 md12 sm12 xs12">
                             <p v-if="!files.length" class="va-text-danger">
                                 Upload at least one file
                             </p>
-                            <VaFileUpload :color="files.length ? 'textPrimary' : 'danger'" dropzone
-                                :label="`Upload ${type}`" v-model="files" @update:model-value="handleUpdate">
-                            </VaFileUpload>
+                            <FileUpload
+                                mode="basic"
+                                :auto="false"
+                                :multiple="true"
+                                :accept="type === 'images' ? 'image/*' : '*'"
+                                :chooseLabel="`Upload ${type}`"
+                                @select="handleFileSelect"
+                                class="w-full"
+                            />
                         </div>
                     </div>
                     <div v-for="file, idx in linkStore.files" :key="file.file.name" class="row">
                         <div class="flex lg12 md12 sm12 xs12">
-                            <VaCard>
-                                <VaCardBlock horizontal class="flex-wrap">
-                                    <VueFilesPreview :file="file.preview" height="300px" width="300px" />
-                                    <div class="flex-auto">
-                                        <VaCardContent>
-                                            <div class="row justify-space-between align-center">
-                                                <div class="flex">
-                                                    <VaInput label="Name"
-                                                        :rules="[(v: string) => !!v || 'Name is Mandatory', (v: string) => names.filter(n => v === n).length <= 1 || `${v} already defined`]"
-                                                        v-model="file.name" placeholder="Name" />
-                                                </div>
-                                                <div class="flex">
-                                                    <VaButton preset="primary" @click="handleDelete(idx)"
-                                                        icon="fa-trash" color="danger" />
+                            <Card>
+                                <template #content>
+                                    <div class="file-upload-card-content">
+                                        <div class="file-preview">
+                                            <VueFilesPreview :file="file.preview" height="300px" width="300px" />
+                                        </div>
+                                        <div class="file-details">
+                                            <div class="form-section">
+                                                <div class="row justify-space-between align-center">
+                                                    <div class="flex">
+                                                        <div class="form-field">
+                                                            <label for="file-name" class="form-label">Name</label>
+                                                            <InputText
+                                                                id="file-name"
+                                                                v-model="file.name"
+                                                                placeholder="Name"
+                                                                :class="{ 'p-invalid': !file.name || names.filter(n => n === file.name).length > 1 }"
+                                                                class="w-full"
+                                                            />
+                                                            <small v-if="!file.name" class="p-error">Name is Mandatory</small>
+                                                            <small v-else-if="names.filter(n => n === file.name).length > 1" class="p-error">{{ file.name }} already defined</small>
+                                                        </div>
+                                                    </div>
+                                                    <div class="flex">
+                                                        <Button @click="handleDelete(idx)"
+                                                            icon="pi pi-trash" severity="danger" label="Delete" />
+                                                    </div>
                                                 </div>
                                             </div>
-                                        </VaCardContent>
-                                        <VaCardContent>
-                                            <VaTextarea label="Description" style="width: 100%;"
-                                                v-model="file.description" placeholder="File description" />
-                                        </VaCardContent>
-                                        <VaCardContent>
-                                            <div class="row justify-space-between align-center">
-                                                <div class="flex">
-                                                    <div class="row align-center">
-                                                        <div class="flex">
-                                                            <VaChip size="small" flat color="textPrimary"
-                                                                icon="fa-file">
-                                                                {{ file.file.name }}
-                                                            </VaChip>
-                                                        </div>
-                                                        <div class="flex">
-                                                            <VaChip size="small" flat color="textPrimary"
-                                                                icon="fa-file">
-                                                                {{ file.file.name.split('.').pop() }}
-                                                            </VaChip>
+                                            <div class="form-section">
+                                                <div class="form-field">
+                                                    <label for="file-description" class="form-label">Description</label>
+                                                    <Textarea
+                                                        id="file-description"
+                                                        v-model="file.description"
+                                                        placeholder="File description"
+                                                        :rows="2"
+                                                        :autoResize="true"
+                                                        class="w-full"
+                                                    />
+                                                </div>
+                                            </div>
+                                            <div class="form-section">
+                                                <div class="row justify-space-between align-center">
+                                                    <div class="flex">
+                                                        <div class="row align-center">
+                                                            <div class="flex">
+                                                                <Chip size="small" severity="secondary" outlined>
+                                                                    <i class="pi pi-file" style="font-size: 0.75rem; margin-right: 0.25rem;"></i>
+                                                                    {{ file.file.name }}
+                                                                </Chip>
+                                                            </div>
+                                                            <div class="flex">
+                                                                <Chip size="small" severity="secondary" outlined>
+                                                                    <i class="pi pi-file" style="font-size: 0.75rem; margin-right: 0.25rem;"></i>
+                                                                    {{ file.file.name.split('.').pop() }}
+                                                                </Chip>
+                                                            </div>
                                                         </div>
                                                     </div>
                                                 </div>
                                             </div>
-                                        </VaCardContent>
+                                        </div>
                                     </div>
-                                </VaCardBlock>
-                            </VaCard>
+                                </template>
+                            </Card>
                         </div>
                     </div>
-                </VaForm>
+                </form>
             </div>
             <div class="row justify-end mt-4">
                 <div class="flex">
-                    <VaButton @click="handleSubmit" :loading="loading">Submit</VaButton>
+                    <Button @click="handleSubmit" :loading="loading" label="Submit" />
                 </div>
             </div>
         </div>
     </div>
 
     <!-- Preview Modal -->
-    <VaModal hide-default-actions close-button v-model="showImage" size="large">
+    <Dialog 
+        v-model:visible="showImage" 
+        :modal="true"
+        :closable="true"
+        :dismissableMask="true"
+        :style="{ width: '70rem' }"
+        :breakpoints="{ '960px': '90vw', '640px': '95vw' }"
+    >
         <div class="layout">
             <div class="row">
                 <div class="flex lg12 md12 sm12 xs12">
@@ -90,12 +125,13 @@
                 </div>
             </div>
         </div>
-    </VaModal>
+    </Dialog>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { useForm, useToast } from 'vuestic-ui/web-components';
+import { useForm } from '../services/primevue/form';
+import { useToast } from '../services/primevue/toast';
 import { useModelStore } from '../stores/model-store';
 import { useLinkStore } from '../stores/link-store';
 import { LinkType } from '../data/types';
@@ -103,10 +139,18 @@ import { success, catchError } from '../composables/toastMessages';
 import LinkService from '../services/clients/LinkService';
 import { VueFilesPreview } from 'vue-files-preview';
 import { useRouter } from 'vue-router';
+import Button from 'primevue/button';
+import Chip from 'primevue/chip';
+import Dialog from 'primevue/dialog';
+import Card from 'primevue/card';
+import InputText from 'primevue/inputtext';
+import Textarea from 'primevue/textarea';
+import FileUpload from 'primevue/fileupload';
 
 const router = useRouter()
 const { init } = useToast()
-const { validate } = useForm('linkForm')
+const { formRef, validate } = useForm()
+const linkForm = formRef
 const linkStore = useLinkStore()
 const loading = ref(false)
 const files = ref<File[]>([])

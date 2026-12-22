@@ -1,62 +1,103 @@
 <template>
-    <VaModal close-button hide-default-actions v-model="recordStore.showTSVImportModal">
+    <Dialog 
+        v-model:visible="recordStore.showTSVImportModal" 
+        :modal="true"
+        :closable="true"
+        :dismissableMask="true"
+        :style="{ width: '70rem' }"
+        :breakpoints="{ '960px': '90vw', '640px': '95vw' }"
+    >
         <template #header>
-            <div class="row align-center justify-space-between">
-                <div class="flex">
-                    <h3 class="va-h3">
-                        Import Records
-                    </h3>
-                    <p class="va-text-secondary">Import records from a TSV file</p>
+            <div class="modal-header-content">
+                <div class="header-icon">
+                    <i class="pi pi-file-import" style="font-size: 1.5rem;"></i>
                 </div>
-                <VaIcon color="textPrimary" size="large" class="flex" name="fa-file-import" />
+                <div class="header-text">
+                    <h3 class="va-h3 mb-1">Import Records</h3>
+                    <p class="va-text-secondary mb-0">Upload and map TSV file columns to model fields</p>
+                </div>
             </div>
         </template>
         <div class="layout fluid va-gutter-5">
             <div class="row">
                 <div class="flex lg12 md12 sm12 xs12">
-                    <VaForm :key="modelName" ref="uploadForm">
-                        <VaInnerLoading :loading="isLoading">
+                    <form :key="modelName" ref="uploadForm">
+                        <div v-if="isLoading" class="loading-overlay">
+                            <ProgressSpinner />
+                        </div>
+                        <div :class="{ 'loading-content': isLoading }">
                             <div class="row">
                                 <div class="flex lg12 md12 sm12 xs12">
-                                    <VaFileUpload :color="tsv ? 'textPrimary' : 'danger'"
-                                        dropZoneText="Drag a TSV file here to map its columns to the model field"
-                                        uploadButtonText="Upload" v-model="tsv" @update:modelValue="parseColumns()"
-                                        dropzone type="single" file-types=".tsv">
-                                    </VaFileUpload>
+                                    <div class="form-field">
+                                        <label class="form-label">TSV File</label>
+                                        <FileUpload 
+                                            mode="basic"
+                                            :auto="false"
+                                            accept=".tsv"
+                                            :chooseLabel="tsv ? 'Change TSV file' : 'Upload TSV file'"
+                                            @select="handleFileSelect"
+                                            class="w-full"
+                                        />
+                                        <small class="form-hint">Drag a TSV file here to map its columns to the model field</small>
+                                    </div>
                                 </div>
                                 <div class="flex lg12 md12 sm12 xs12">
-                                    <VaSelect placeholder="Select the behaviour model" v-model="behaviour"
-                                        :options="['SKIP', 'UPDATE']"
-                                        :messages="['Select how existing records should be handled during TSV import: SKIP to ignore them, or UPDATE to overwrite them with new data.']" />
+                                    <div class="form-field">
+                                        <label for="behaviour" class="form-label">Import Behaviour</label>
+                                        <Dropdown 
+                                            id="behaviour"
+                                            placeholder="Select the behaviour model" 
+                                            v-model="behaviour"
+                                            :options="['SKIP', 'UPDATE']"
+                                            class="w-full"
+                                        />
+                                        <small class="form-hint">Select how existing records should be handled during TSV import: SKIP to ignore them, or UPDATE to overwrite them with new data.</small>
+                                    </div>
                                 </div>
                             </div>
                             <div v-if="tsv" class="row">
                                 <div class="flex lg12 md12 sm12 xs12">
-                                    <VaButton block @click="assignColumns" color="textPrimary">Auto-Assign
-                                        Matching
-                                        Fields</VaButton>
+                                    <Button class="w-full" @click="assignColumns" label="Auto-Assign Matching Fields" />
                                 </div>
                                 <div class="flex lg12 md12 sm12 xs12">
-                                    <div v-for="mappedField in mappedFields" class="row align-center">
+                                    <div v-for="mappedField in mappedFields" :key="mappedField.field" class="row align-center mb-3">
                                         <div class="flex lg6 md6 sm12 x12">
-                                            <VaInput :model-value="mappedField.field" read-only
-                                                :messages="['The field name of the model, can not be edited']">
-                                                <template #appendInner>
-                                                    <VaChip v-if="mappedField.required" size="small"
-                                                        :color="mappedField.column ? 'success' : 'danger'">
-                                                        required
-                                                    </VaChip>
-                                                </template>
-                                            </VaInput>
+                                            <div class="form-field">
+                                                <label class="form-label">Model Field</label>
+                                                <span class="p-input-icon-right" style="width: 100%;">
+                                                    <InputText 
+                                                        :model-value="mappedField.field" 
+                                                        readonly
+                                                        class="w-full"
+                                                    />
+                                                    <Chip 
+                                                        v-if="mappedField.required" 
+                                                        :label="'required'"
+                                                        :severity="mappedField.column ? 'success' : 'danger'"
+                                                        size="small"
+                                                        class="mr-2"
+                                                    />
+                                                </span>
+                                                <small class="form-hint">The field name of the model, can not be edited</small>
+                                            </div>
                                         </div>
                                         <div class="flex lg6 md6 sm12 x12">
-                                            <VaSelect searchable :options="options" track-by="text" value-by="text"
-                                                text-by="text"
-                                                :messages="['The incoming TSV column to map agains the field name']"
-                                                v-model="mappedField.column" clearable :rules="[
-                                                    (v: any) => !(mappedField.required && !v) || 'This field is required'
-                                                ]">
-                                            </VaSelect>
+                                            <div class="form-field">
+                                                <label class="form-label">TSV Column</label>
+                                                <AutoComplete 
+                                                    v-model="mappedField.column"
+                                                    :suggestions="filteredOptions"
+                                                    @complete="searchOptions"
+                                                    :dropdown="true"
+                                                    placeholder="Select TSV column"
+                                                    :class="{ 'p-invalid': mappedField.required && !mappedField.column }"
+                                                    class="w-full"
+                                                    optionLabel="text"
+                                                    @item-select="(event) => { mappedField.column = event.value.text }"
+                                                />
+                                                <small v-if="mappedField.required && !mappedField.column" class="p-error">This field is required</small>
+                                                <small v-else class="form-hint">The incoming TSV column to map against the field name</small>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
@@ -71,35 +112,56 @@
                                     </p>
                                 </div>
                                 <div class="flex lg12 md12 sm12 xs12">
-                                    <VaSelect placeholder="Reference models columns" multiple :options="options"
-                                        v-model="referencModelFields" track-by="text" value-by="text" text-by="text"
-                                        :messages="['Choose the columns that combined point to the reference model record']"
-                                        :rules="[(v: any) => (v && v.length > 0) || 'Select at least one field']">
-                                    </VaSelect>
+                                    <div class="form-field">
+                                        <label class="form-label">Reference Model Columns</label>
+                                        <MultiSelect 
+                                            placeholder="Reference models columns" 
+                                            :options="options"
+                                            v-model="referencModelFields" 
+                                            optionLabel="text"
+                                            optionValue="text"
+                                            :class="{ 'p-invalid': !isReferenceValid }"
+                                            class="w-full"
+                                            display="chip"
+                                        />
+                                        <small v-if="!isReferenceValid" class="p-error">Select at least one field</small>
+                                        <small v-else class="form-hint">Choose the columns that combined point to the reference model record. The selection order matters!</small>
+                                    </div>
                                 </div>
                             </div>
-                        </VaInnerLoading>
-                    </VaForm>
+                        </div>
+                    </form>
                 </div>
             </div>
         </div>
         <template #footer>
-            <VaButton :loading="isLoading" @click="submit"> Submit </VaButton>
+            <Button :loading="isLoading" @click="submit" label="Submit" />
         </template>
-    </VaModal>
+    </Dialog>
 </template>
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { readTsvHeader } from '../../composables/tsvUtils'
-import { useForm, useToast, VaInnerLoading, VaInput } from 'vuestic-ui';
+import { useForm } from '../../services/primevue/form';
+import { useToast } from '../../services/primevue/toast';
 import AuthService from '../../services/clients/AuthService';
 import { AxiosError } from 'axios';
 import { ResearchModel } from '../../data/types';
 import { useRecordStore } from '../../stores/record-store';
 import { useModelStore } from '../../stores/model-store';
+import FileUpload from 'primevue/fileupload';
+import Dropdown from 'primevue/dropdown';
+import InputText from 'primevue/inputtext';
+import AutoComplete from 'primevue/autocomplete';
+import MultiSelect from 'primevue/multiselect';
+import Chip from 'primevue/chip';
+import ProgressSpinner from 'primevue/progressspinner';
+import Button from 'primevue/button';
+import Dialog from 'primevue/dialog';
 
 const { init } = useToast()
-const { validate } = useForm('uploadForm')
+const { formRef, validate } = useForm()
+const uploadForm = formRef
 const props = defineProps<{
     projectId: string
     modelName: string,
@@ -126,6 +188,26 @@ const options = computed(() => {
     return tsvColumns.value.map(c => ({ text: c, disabled: fields.includes(c) }))
 })
 
+const filteredOptions = ref<Array<{ text: string; disabled?: boolean }>>([])
+
+function searchOptions(event: any) {
+    const query = event.query.toLowerCase()
+    filteredOptions.value = options.value.filter(opt => 
+        opt.text.toLowerCase().includes(query) && !opt.disabled
+    )
+}
+
+function handleFileSelect(event: any) {
+    const file = event.files[0]
+    if (file) {
+        tsv.value = file
+        parseColumns()
+    }
+}
+
+const isReferenceValid = computed(() => {
+    return !refModel || (referencModelFields.value && referencModelFields.value.length > 0)
+})
 
 async function submit() {
     if (!validate() || !tsv.value) {
@@ -237,3 +319,81 @@ function matchAndRemove(listA: string[], listB: string[]): Record<string, string
 }
 
 </script>
+
+<style scoped>
+.modal-header-content {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.header-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    background: linear-gradient(135deg, rgba(var(--va-success-rgb), 0.15) 0%, rgba(var(--va-success-rgb), 0.1) 100%);
+    border-radius: 12px;
+}
+
+.header-text h3 {
+    margin: 0;
+}
+
+.loading-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.8);
+    z-index: 10;
+    border-radius: 8px;
+}
+
+.loading-content {
+    opacity: 0.5;
+    pointer-events: none;
+}
+
+.form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.form-label {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--p-text-color);
+}
+
+.form-hint {
+    font-size: 0.75rem;
+    color: var(--p-text-muted-color);
+}
+
+.mb-3 {
+    margin-bottom: 0.75rem;
+}
+
+.mr-2 {
+    margin-right: 0.5rem;
+}
+
+@media (max-width: 480px) {
+    .modal-header-content {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .header-icon {
+        width: 48px;
+        height: 48px;
+    }
+}
+</style>

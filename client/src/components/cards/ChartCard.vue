@@ -1,6 +1,6 @@
 <template>
-    <VaCard>
-        <VaCardContent>
+    <Card>
+        <template #content>
             <div class="row justify-space-between align-center">
                 <div class="flex">
                     <h2 class="va-h4">{{ chart.label }}</h2>
@@ -9,22 +9,26 @@
                     </p>
                 </div>
                 <div class="flex">
-                    <VaButton color="textPrimary" preset="primary"
-                        @click="downloadCanvasAsPNG(chart.chartId, `${chart.chartId}.png`)">
-                        Download</VaButton>
+                    <Button 
+                        severity="secondary"
+                        text
+                        @click="downloadCanvasAsPNG(chart.chartId, `${chart.chartId}.png`)"
+                        label="Download"
+                    />
                 </div>
             </div>
-        </VaCardContent>
-        <VaCardContent style="height: 400px;">
-            <component :is="chartComponent" ref="chart" class="va-chart" :chart-id="chart.chartId"
-                :chart-options="chart.chartOptions" :chart-data="chart.data" />
-        </VaCardContent>
-    </VaCard>
+            <div style="height: 400px; margin-top: 1rem;">
+                <component :is="chartComponent" ref="chart" class="va-chart" :chart-id="chart.chartId"
+                    :chart-options="chart.chartOptions" :chart-data="chart.data" />
+            </div>
+        </template>
+    </Card>
 </template>
 <script setup lang="ts">
 import { chartTypesMap } from '../../composables/chartConfigs';
 import { computed } from 'vue'
 import { ChartItem } from '../../data/types';
+import Card from 'primevue/card';
 
 const emits = defineEmits(['onDelete'])
 

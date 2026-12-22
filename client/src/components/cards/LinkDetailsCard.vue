@@ -1,13 +1,12 @@
 <template>
-    <VaCard>
-        <VaCardContent>
+    <Card>
+        <template #content>
             <div class="row flex-nowrap">
                 <div class="flex">
                     <div class="basis-48 file-placeholder cursor-pointer content-center flex flex-col justify-space-between relative"
                         @click="emits('show', src, link.extension)">
                         <div class="flex-1 flex-d  justify-center w-full">
-                            <VaButton size="small" color="textPrimary" preset="secondary" flat icon="fa-eye">
-                            </VaButton>
+                            <Button size="small" severity="secondary" text icon="pi pi-eye" />
                         </div>
                         <div class="placeholder-footer w-full flex justify-between items-center px-2 py-1">
                             <span class="ext-label">{{ link.extension?.toUpperCase() || '' }}</span>
@@ -22,35 +21,48 @@
                                 link.description : 'No description available' }}</p>
                         </div>
                         <div class="flex">
-                            <VaButton v-if="role === 'admin' || role === 'project_manager' || role === 'data_manager'" size="small" color="danger" preset="primary" icon="fa-trash"
-                                @click="emits('delete', link)" />
+                            <Button 
+                                v-if="role === 'admin' || role === 'project_manager' || role === 'data_manager'" 
+                                size="small" 
+                                severity="danger" 
+                                icon="pi pi-trash"
+                                @click="emits('delete', link)" 
+                            />
                         </div>
                     </div>
-                    <VaSpacer />
+                    <div class="spacer"></div>
                     <div class="row align-center justify-space-between">
                         <div class="flex" style="padding:.5rem">
                             <div class="row">
                                 <div class="flex" style="padding:.5rem">
-                                    <VaChip size="small" flat color="secondary" icon="fa-user">{{ link.created_by }}
-                                    </VaChip>
+                                    <Chip size="small" severity="secondary" outlined>
+                                        <i class="pi pi-user" style="font-size: 0.75rem; margin-right: 0.25rem;"></i>
+                                        {{ link.created_by }}
+                                    </Chip>
 
                                 </div>
                                 <div class="flex" style="padding:.5rem">
-                                    <VaChip size="small" flat color="secondary" icon="fa-calendar">{{
-                                        formattedDate }}
-                                    </VaChip>
+                                    <Chip size="small" severity="secondary" outlined>
+                                        <i class="pi pi-calendar" style="font-size: 0.75rem; margin-right: 0.25rem;"></i>
+                                        {{ formattedDate }}
+                                    </Chip>
                                 </div>
                             </div>
                         </div>
                         <div class="flex" style="padding:.5rem">
-                            <VaButton size="small" color="textPrimary" preset="primary"
-                                @click="linkStore.downloadFile(link.hash, fileName)" flat>Download</VaButton>
+                            <Button 
+                                size="small" 
+                                severity="secondary"
+                                text
+                                @click="linkStore.downloadFile(link.hash, fileName)" 
+                                label="Download"
+                            />
                         </div>
                     </div>
                 </div>
             </div>
-        </VaCardContent>
-    </VaCard>
+        </template>
+    </Card>
 
 </template>
 <script setup lang="ts">
@@ -59,6 +71,8 @@ import { FileModelLink, LinkType } from '../../data/types';
 import { useProjectStore } from '../../stores/project-store';
 import { useLinkStore } from '../../stores/link-store';
 import { useGlobalStore } from '../../stores/global-store';
+import Chip from 'primevue/chip';
+import Card from 'primevue/card';
 
 const gStore = useGlobalStore()
 const role = computed(() => gStore.user.role)
@@ -185,9 +199,6 @@ function formatSize(size: number) {
     gap: 0.5rem;
 }
 
-.gap-4 {
-    gap: 1rem;
-}
 
 .p-3 {
     padding: 0.75rem;
@@ -206,26 +217,27 @@ function formatSize(size: number) {
 }
 
 .file-placeholder {
-    background: linear-gradient(135deg, #e0e3ea 0%, #f5f6fa 100%);
-    border-radius: 0.5rem;
-    box-shadow: 0 0 0 0 transparent;
-    transition: box-shadow 0.2s, border 0.2s;
-    border: 1.5px solid transparent;
+    background: linear-gradient(135deg, var(--va-backgroundElement) 0%, var(--va-backgroundSecondary) 100%);
+    border-radius: 8px;
+    box-shadow: var(--shadow-sm);
+    transition: all 0.3s ease;
+    border: 2px solid transparent;
     position: relative;
 }
 
 .file-placeholder:hover {
-    box-shadow: 0 2px 8px 0 #b3b8c5;
-    border: 1.5px solid #1976d2;
+    box-shadow: var(--shadow-md);
+    border-color: var(--va-primary);
+    transform: translateY(-2px);
 }
 
 .placeholder-footer {
-    background: rgba(255, 255, 255, 0.85);
-    border-bottom-left-radius: 0.5rem;
-    border-bottom-right-radius: 0.5rem;
+    background: rgba(255, 255, 255, 0.9);
+    border-bottom-left-radius: 8px;
+    border-bottom-right-radius: 8px;
     font-size: 0.75rem;
     font-weight: 500;
-    color: #555;
+    color: var(--va-textSecondary);
     position: absolute;
     left: 0;
     bottom: 0;
@@ -233,12 +245,12 @@ function formatSize(size: number) {
 }
 
 .ext-label {
-    color: #1976d2;
-    font-weight: 600;
+    color: var(--va-primary);
+    font-weight: 700;
 }
 
 .size-label {
-    color: #888;
+    color: var(--va-neutral);
 }
 
 .word-wrap-anywhere {

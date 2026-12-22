@@ -17,7 +17,6 @@ export const useLinkStore = defineStore('link', {
     state: () => {
         return {
             showLinkForm: false,
-            linkType: 'protocols' as LinkType,
             isTableLoading: false,
             files: [] as { file: File; name: string; description: string, type: LinkType, preview: File }[],
             sort: { ...staticFilters },
@@ -30,14 +29,6 @@ export const useLinkStore = defineStore('link', {
     actions: {
         resetForm() {
             this.files = []
-        },
-        toggleModal() {
-            this.showLinkForm = !this.showLinkForm
-        },
-        resetFilters() {
-            this.filter = ""
-            this.resetPagination()
-            this.sort = { ...staticFilters }
         },
         async fetchProjectModelLinks(projectId: string, modelName: string, type: LinkType) {
             const params = { filter: this.filter, ...this.pagination, ...this.sort, type }

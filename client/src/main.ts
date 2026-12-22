@@ -1,14 +1,27 @@
 import { createApp } from 'vue'
-import { createVuestic } from 'vuestic-ui'
-import stores from './stores'
+import PrimeVue from 'primevue/config'
+import ToastService from 'primevue/toastservice'
+import ConfirmationService from 'primevue/confirmationservice'
+import { createPinia } from 'pinia'
 import router from './router'
-import vuesticGlobalConfig from './services/vuestic-ui/global-config'
+import { primevueGlobalConfig } from './services/primevue'
 import App from './App.vue'
 import 'vue-files-preview/lib/style.css'
+import 'primeicons/primeicons.css'
+import '@primeuix/themes/aura'
+import './scss/global.css'
 
 const app = createApp(App)
 
-app.use(stores)
+// Create Pinia instance directly - stores load on-demand when used
+app.use(createPinia())
 app.use(router)
-app.use(createVuestic({ config: vuesticGlobalConfig }))
+
+// Initialize PrimeVue with custom theme configuration (must be before ToastService)
+app.use(PrimeVue, primevueGlobalConfig)
+
+// Install ToastService and ConfirmationService after PrimeVue
+app.use(ToastService)
+app.use(ConfirmationService)
+
 app.mount('#app')

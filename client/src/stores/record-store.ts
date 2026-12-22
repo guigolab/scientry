@@ -1,10 +1,15 @@
 import { defineStore } from 'pinia'
-import { useToast } from 'vuestic-ui/web-components'
+import { useToast } from '../services/primevue/toast'
 import { AxiosError } from 'axios'
 import AuthService from '../services/clients/AuthService'
 import RecordService from '../services/clients/RecordService'
 import { ErrorResponseData, ResearchRecord } from '../data/types'
 import StatsService from '../services/clients/StatsService'
+
+// Lazy toast initialization - only call useToast when needed
+function getToast() {
+    return useToast()
+}
 
 const staticFilters: Record<string, any> = {
     sort_order: null,
@@ -23,7 +28,6 @@ export const useRecordStore = defineStore('record', {
             showRecordDetails: false,
             showChartModal: false,
             showDeleteConfirmation: false,
-            showFilters: false,
             showTSVImportModal: false,
             idToDelete: null as null | string,
             relatedRecordCount: 0,
@@ -39,7 +43,7 @@ export const useRecordStore = defineStore('record', {
             records: [] as ResearchRecord[],
             total: 0,
             record: null as null | ResearchRecord,
-            toast: useToast().init,
+            toast: (options: any) => getToast().init(options),
         }
     },
     actions: {

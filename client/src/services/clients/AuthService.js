@@ -3,6 +3,7 @@ import http from '../../http'
 const base = http.base
 
 const auth = http.submission
+const upload = http.upload
 
 class AuthService {
     check() {
@@ -68,8 +69,10 @@ class AuthService {
     deleteItem(projectId, itemId, model) {
         return auth.delete(`/projects/${projectId}/models/${model}/${itemId}`)
     }
-    uploadTSV(projectId, modelName, data) {
-        return auth.post(`/projects/${projectId}/models/${modelName}/records/upload`, data)
+    uploadTSV(projectId, modelName, data, onUploadProgress) {
+        return upload.post(`/projects/${projectId}/models/${modelName}/records/upload`, data, {
+            onUploadProgress: onUploadProgress
+        })
     }
     uploadProtocol(projectId, model, data) {
         return auth.post(`/projects/${projectId}/models/${model}/protocols`, data);

@@ -1,22 +1,25 @@
 <template>
     <component v-if="editMode" :is="resolveComponent(item)" style="width: 100%;"
         :model-value="item.type !== 'select' ? value : Array.isArray(value) ? value : value.split(',')"
-        :options="item.choices" :placeholder="item.key" :multiple="item.multi" :rules="getFieldRules(item)"
-        :messages="[item.description ?? '']" @update:model-value="(v: any) => debouncedUpdate(item, row, v)">
-        <template #appendInner v-if="item.type === 'date'">
-            <VaIcon color="secondary" name="fa-calendar" />
-        </template>
+        :options="item.choices" :placeholder="item.key" :multiple="item.multi"
+        :class="{ 'p-invalid': !isFieldValid(item) }"
+        @update:model-value="(v: any) => debouncedUpdate(item, row, v)">
     </component>
-    <span v-else>{{ Array.isArray(row.rowData[item.key]) ? row.rowData[item.key].join(', ') :
-        row.rowData[item.key]}}</span>
+    <span v-else>{{ Array.isArray(row[item.key]) ? row[item.key].join(', ') :
+        row[item.key]}}</span>
 </template>
 <script setup lang="ts">
 import { ResearchFilter } from '../../data/types';
 import AuthService from '../../services/clients/AuthService';
-import { useToast, VaInput, VaSelect } from 'vuestic-ui';
+import { useToast } from '../../services/primevue/toast';
 import { AxiosError } from 'axios';
 import { debounce } from '../../composables/debounce';
 import { catchError } from '../../composables/toastMessages';
+import InputText from 'primevue/inputtext';
+import InputNumber from 'primevue/inputnumber';
+import Calendar from 'primevue/calendar';
+import Dropdown from 'primevue/dropdown';
+import MultiSelect from 'primevue/multiselect';
 
 const props = defineProps<{
     projectId: string,
@@ -35,12 +38,24 @@ const { init } = useToast()
 function resolveComponent(item: any) {
     switch (item.type) {
         case 'select':
-            return VaSelect;
+            return item.multi ? MultiSelect : Dropdown;
         case 'date':
-            return VaInput;
+            return Calendar;
+        case 'number':
+            return InputNumber;
         default:
-            return VaInput;
+            return InputText;
     }
+}
+
+function isFieldValid(item: any): boolean {
+    const value = props.value
+    const rules = getFieldRules(item)
+    for (const rule of rules) {
+        const result = rule(value)
+        if (result !== true) return false
+    }
+    return true
 }
 
 /**
@@ -66,9 +81,9 @@ function getFieldRules(item: any) {
 
 
 const debouncedUpdate = debounce((item: any, row: any, value: any) => {
-    if (row.rowData[item.key] === value) return
-    row.rowData[item.key] = value
-    updateItem(row.rowData.item_id, { [item.key]: value })
+    if (row[item.key] === value) return
+    row[item.key] = value
+    updateItem(row.item_id, { [item.key]: value })
 }, 500);
 
 

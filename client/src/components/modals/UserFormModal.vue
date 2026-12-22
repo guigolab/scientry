@@ -1,60 +1,144 @@
 <template>
-    <VaModal hide-default-actions close-button v-model="userStore.showForm">
+    <Dialog 
+        v-model:visible="userStore.showForm" 
+        :modal="true"
+        :closable="true"
+        :dismissableMask="true"
+        :style="{ width: '40rem' }"
+        :breakpoints="{ '960px': '75vw', '640px': '90vw' }"
+    >
         <template #header>
-            <h3 class="va-h3">
-                {{ title }}
-            </h3>
-        </template>
-        <div class="layout va-gutter-5">
-            <VaForm ref="userForm">
-                <div class="row align-end">
-                    <div v-if="!nameToUpdate" class="flex lg6 md6 sm12 xs12">
-                        <DebounceInput :loading="isInputLoading" @change="validateUsername"
-                            :parent-model="userStore.userForm.name" placeholder="Type a name..."
-                            :rules="nameRules" />
-                    </div>
-                    <div class="flex lg6 md6 sm12 xs12">
-                        <VaInput placeholder="Type a password.." :rules="passwordRules"
-                            v-model="userStore.userForm.password"  />
-                    </div>
+            <div class="modal-header-content">
+                <div class="header-icon">
+                    <i :class="nameToUpdate ? 'pi pi-user-edit' : 'pi pi-user-plus'" style="font-size: 1.5rem;"></i>
                 </div>
-                <div class="row align-end">
-                    <div class="flex lg12 md12 sm12 xs12">
-                        <p class="va-h6 mb-1">Role</p>
-                        <VaRadio v-model="userStore.userForm.role" :options="availableRoles" />
-                    </div>
-                </div>
-                <div v-if="userStore.userForm.role !== 'admin'" class="row">
-                    <p class="va-h6 mb-1">Projects</p>
-                    <div class="flex lg12 md12 sm12 xs12">
-                        <VaOptionList v-model="userStore.userForm.projects" :options="projects" />
-                    </div>
-                </div>
-            </VaForm>
-        </div>
-
-        <template #footer>
-            <div class="row justify-end">
-                <div class="flex">
-                    <VaButton :loading="isLoading" @click="submit">Submit</VaButton>
+                <div class="header-text">
+                    <h3 class="va-h3 mb-1">{{ title }}</h3>
+                    <p class="va-text-secondary mb-0">{{ nameToUpdate ? 'Update user information' : 'Create a new user account' }}</p>
                 </div>
             </div>
         </template>
-    </VaModal>
+        
+        <div class="layout va-gutter-5">
+            <form ref="userForm">
+                <!-- Credentials Card -->
+                <Card class="section-card">
+                    <template #content>
+                        <div class="section-header mb-3">
+                            <i class="pi pi-key" style="font-size: 0.875rem; color: var(--p-primary-color);"></i>
+                            <span class="section-title">Credentials</span>
+                        </div>
+                        <div class="row align-end">
+                            <div v-if="!nameToUpdate" class="flex lg12 md12 sm12 xs12">
+                                <DebounceInput 
+                                    :loading="isInputLoading" 
+                                    @change="validateUsername"
+                                    :parent-model="userStore.userForm.name" 
+                                    placeholder="Enter username"
+                                    :rules="nameRules"
+                                />
+                            </div>
+                            <div class="flex lg12 md12 sm12 xs12">
+                                <div class="form-field">
+                                    <label for="password" class="form-label">Password</label>
+                                    <span class="p-input-icon-left" style="width: 100%;">
+                                        <i class="pi pi-lock" />
+                                        <Password 
+                                            id="password"
+                                            v-model="userStore.userForm.password" 
+                                            placeholder="Enter password" 
+                                            :class="{ 'p-invalid': !isPasswordValid }"
+                                            :toggleMask="true"
+                                            :feedback="false"
+                                            inputClass="w-full"
+                                        />
+                                    </span>
+                                    <small v-if="!isPasswordValid" class="p-error">Password is mandatory</small>
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+                </Card>
+
+                <!-- Role Card -->
+                <Card class="section-card">
+                    <template #content>
+                        <div class="section-header mb-3">
+                            <i class="pi pi-shield" style="font-size: 0.875rem; color: var(--p-info-color);"></i>
+                            <span class="section-title">Role</span>
+                        </div>
+                        <div class="radio-group">
+                            <div v-for="role in availableRoles" :key="role" class="radio-option">
+                                <RadioButton 
+                                    :inputId="`role-${role}`"
+                                    v-model="userStore.userForm.role" 
+                                    :value="role"
+                                />
+                                <label :for="`role-${role}`" class="radio-label">{{ role }}</label>
+                            </div>
+                        </div>
+                    </template>
+                </Card>
+
+                <!-- Projects Card -->
+                <Card v-if="userStore.userForm.role !== 'admin'" class="section-card">
+                    <template #content>
+                        <div class="section-header mb-3">
+                            <i class="pi pi-folder" style="font-size: 0.875rem; color: var(--p-success-color);"></i>
+                            <span class="section-title">Project Access</span>
+                        </div>
+                        <MultiSelect 
+                            v-model="userStore.userForm.projects" 
+                            :options="projects"
+                            placeholder="Select projects"
+                            class="w-full"
+                            display="chip"
+                        />
+                    </template>
+                </Card>
+            </form>
+        </div>
+
+        <template #footer>
+            <div class="modal-footer">
+                <Button 
+                    @click="userStore.showForm = false"
+                    severity="secondary"
+                    outlined
+                    label="Cancel"
+                />
+                <Button 
+                    :loading="isLoading" 
+                    @click="submit"
+                    severity="primary"
+                    :icon="nameToUpdate ? 'pi pi-save' : 'pi pi-plus'"
+                    :label="nameToUpdate ? 'Update User' : 'Create User'"
+                />
+            </div>
+        </template>
+    </Dialog>
 </template>
 <script setup lang="ts">
 import { AxiosError } from 'axios';
 import { computed, onMounted, ref } from 'vue';
-import { useToast, useForm } from 'vuestic-ui/web-components';
+import { useToast } from '../../services/primevue/toast';
+import { useForm } from '../../services/primevue/form';
 import { useUserStore } from '../../stores/user-store'
 import ProjectService from '../../services/clients/ProjectService'
 import AuthService from '../../services/clients/AuthService'
 import DebounceInput from '../inputs/DebounceInput.vue';
 import { useGlobalStore } from '../../stores/global-store';
+import Password from 'primevue/password';
+import RadioButton from 'primevue/radiobutton';
+import MultiSelect from 'primevue/multiselect';
+import Card from 'primevue/card';
+import Button from 'primevue/button';
+import Dialog from 'primevue/dialog';
 
 const { init } = useToast()
 const userStore = useUserStore()
-const { validate } = useForm('userForm')
+const { formRef, validate } = useForm()
+const userForm = formRef
 const gStore = useGlobalStore()
 const role = computed(() => gStore.user.role)
 const availableRoles = computed(() => role.value === 'project_manager' ? ['data_manager', 'researcher'] : ['project_manager', 'data_manager', 'researcher', 'admin'])
@@ -75,6 +159,10 @@ const nameRules = computed(() => {
 
 const passwordRules = computed(() => {
     return [(v: string) => v.length > 0 || 'Password is mandatory']
+})
+
+const isPasswordValid = computed(() => {
+    return userStore.userForm.password.length > 0
 })
 
 onMounted(async () => {
@@ -152,8 +240,101 @@ async function resetForm() {
     await userStore.fetchUsers({})
 }
 </script>
+
 <style scoped>
-.mb-1 {
-    margin-bottom: 10px;
+.modal-header-content {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.header-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    background: linear-gradient(135deg, rgba(var(--va-primary-rgb), 0.15) 0%, rgba(var(--va-primary-rgb), 0.1) 100%);
+    border-radius: 12px;
+}
+
+.header-text h3 {
+    margin: 0;
+}
+
+.section-card {
+    border-radius: 12px;
+    box-shadow: var(--shadow-sm);
+    margin-bottom: 1rem;
+}
+
+.section-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.section-title {
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--p-text-color);
+}
+
+.form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.form-label {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--p-text-color);
+}
+
+.radio-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.radio-option {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.radio-label {
+    font-size: 0.9375rem;
+    color: var(--p-text-color);
+    cursor: pointer;
+}
+
+.modal-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+}
+
+@media (max-width: 480px) {
+    .modal-header-content {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .header-icon {
+        width: 48px;
+        height: 48px;
+    }
+
+    .modal-footer {
+        flex-direction: column-reverse;
+        gap: 0.75rem;
+    }
+
+    .modal-footer button {
+        width: 100%;
+    }
 }
 </style>

@@ -1,40 +1,83 @@
 <template>
-    <VaModal v-model="gStore.showLoginModal" no-esc-dismiss no-dismiss no-outside-dismiss hide-default-actions title="Login">
-        <VaForm @submit="login" ref="loginForm">
-        <div class="layout va-gutter-5">
-            <div class="row">
-                <div class="flex">
-                    <h1 class="va-h2" style="text-align: center;">
-                        Login
-                    </h1>
-                    <p class="va-text-secondary">
-                        Please login to continue
-                    </p>
+    <Dialog 
+        v-model:visible="gStore.showLoginModal" 
+        :modal="true"
+        :closable="false"
+        :dismissableMask="false"
+        :style="{ width: '32rem' }"
+        :breakpoints="{ '960px': '75vw', '640px': '90vw' }"
+    >
+        <template #header>
+            <div class="modal-header-content">
+                <div class="header-icon">
+                    <i class="pi pi-lock" style="font-size: 1.5rem;"></i>
+                </div>
+                <div class="header-text">
+                    <h3 class="va-h3 mb-1">Welcome Back</h3>
+                    <p class="va-text-secondary mb-0">Sign in to continue to Scientry</p>
                 </div>
             </div>
-            <div class="row">
-                <div class="flex lg6 md6 sm12 xs12">
-                    <VaInput v-model="username" label="Username" placeholder="Username" :rules="[rules.required]" />
+        </template>
 
-                </div>
-                <div class="flex lg6 md6 sm12 xs12">
-                    <VaInput v-model="password" label="Password" type="password" placeholder="Password" :rules="[rules.required]" />
-                </div>
-            </div>
-            <div class="row">
-                <div class="flex">
-                    <VaButton type="submit" block >Login</VaButton>
-                </div>
-            </div>
-        </div>
-    </VaForm>
-    </VaModal>
+        <form @submit.prevent="login" ref="loginForm">
+            <Card class="login-card">
+                <template #content>
+                    <div class="login-form">
+                        <div class="form-field">
+                            <label for="username" class="form-label">Username</label>
+                            <span class="p-input-icon-left" style="width: 100%;">
+                                <i class="pi pi-user" />
+                                <InputText 
+                                    id="username"
+                                    v-model="username" 
+                                    placeholder="Enter your username" 
+                                    :class="{ 'p-invalid': !username }"
+                                    class="w-full"
+                                />
+                            </span>
+                            <small v-if="!username" class="p-error">Required</small>
+                        </div>
+                        <div class="form-field">
+                            <label for="password" class="form-label">Password</label>
+                            <span class="p-input-icon-left" style="width: 100%;">
+                                <i class="pi pi-lock" />
+                                <Password 
+                                    id="password"
+                                    v-model="password" 
+                                    placeholder="Enter your password" 
+                                    :class="{ 'p-invalid': !password }"
+                                    :toggleMask="true"
+                                    :feedback="false"
+                                    inputClass="w-full"
+                                />
+                            </span>
+                            <small v-if="!password" class="p-error">Required</small>
+                        </div>
+                        <div class="form-field">
+                            <Button 
+                                type="submit" 
+                                label="Sign In"
+                                icon="pi pi-sign-in"
+                                class="w-full"
+                                :disabled="!username || !password"
+                            />
+                        </div>
+                    </div>
+                </template>
+            </Card>
+        </form>
+    </Dialog>
 </template>
 
 <script setup lang="ts">
-import { useForm } from 'vuestic-ui/web-components';
+import { useForm } from '../../services/primevue/form';
 import { useGlobalStore } from '../../stores/global-store';
 import { ref } from 'vue';
+import InputText from 'primevue/inputtext';
+import Password from 'primevue/password';
+import Button from 'primevue/button';
+import Card from 'primevue/card';
+import Dialog from 'primevue/dialog';
 
 const gStore = useGlobalStore()
 
@@ -42,7 +85,8 @@ const rules = {
     required: (value: string) => !!value || 'Required',
 }
 
-const {validate} = useForm('loginForm')
+const { formRef, validate } = useForm()
+const loginForm = formRef
 const username = ref('')
 const password = ref('')
 
@@ -57,3 +101,60 @@ const login = async () => {
     }
 }
 </script>
+
+<style scoped>
+.modal-header-content {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.header-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    background: linear-gradient(135deg, rgba(var(--va-primary-rgb), 0.15) 0%, rgba(var(--va-primary-rgb), 0.1) 100%);
+    border-radius: 12px;
+}
+
+.header-text h3 {
+    margin: 0;
+}
+
+.login-card {
+    border-radius: 12px;
+    box-shadow: var(--shadow-sm);
+}
+
+.login-form {
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+}
+
+.form-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.form-label {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--p-text-color);
+}
+
+@media (max-width: 480px) {
+    .modal-header-content {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+
+    .header-icon {
+        width: 48px;
+        height: 48px;
+    }
+}
+</style>

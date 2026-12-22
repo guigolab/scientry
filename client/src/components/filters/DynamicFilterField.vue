@@ -1,9 +1,15 @@
 <template>
     <div class="row">
         <div class="flex lg12 md12 sm12 xs12">
-            <VaSelect :options="options" v-model="queryOperator" @update:model-value="handleOpUpdate" trackBy="label"
-                valueBy="key" textBy="label">
-            </VaSelect>
+            <Dropdown
+                v-model="queryOperator"
+                :options="options"
+                option-label="label"
+                option-value="key"
+                class="w-full"
+                placeholder="Select operator"
+                @update:modelValue="handleOpUpdate"
+            />
         </div>
         <!-- Query Input Field -->
         <div class="flex lg12 md12 sm12 xs12">
@@ -12,7 +18,7 @@
         </div>
 
         <div class="flex lg12 md12 sm12 xs12">
-            <VaButton color="textPrimary" preset="primary" @click="resetFields" block>Reset</VaButton>
+            <Button severity="secondary" text @click="resetFields" class="w-full" label="Reset" />
         </div>
     </div>
 </template>
@@ -24,6 +30,8 @@ import SelectFilter from './ListFilter.vue';
 import NumberFilter from './NumberFilter.vue';
 import DateFilter from './DateFilter.vue';
 import { stringQueryOperators, numberDateQueryOperators, listQueryOperators, QueryOperator } from '../../data/types'
+
+import Dropdown from 'primevue/dropdown'
 
 const props = defineProps<{
     field: { key: string; type: string; payload: Record<QueryOperator, any>, choices?: string[] };

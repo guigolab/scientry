@@ -8,6 +8,7 @@ export const useAuditStore = defineStore('audit', () => {
   const totalLogs = ref(0)
   const loading = ref(false)
   const error = ref<string | null>(null)
+  const recentProjectsActivities = ref<AuditLog[]>([])
 
   async function fetchAuditLogs(params: {
     projectId?: string
@@ -30,37 +31,14 @@ export const useAuditStore = defineStore('audit', () => {
     }
   }
 
-  async function fetchProjectAuditLogs(projectId: string, params: {
-    limit?: number
-    offset?: number
-    sortOrder?: string
-  }) {
+  async function fetchProjectsRecentActivity(projectIds: string[]) {
     loading.value = true
     error.value = null
     try {
-      const {data} = await AuditService.getProjectAuditLogs(projectId, params)
-      auditLogs.value = data.data
-      totalLogs.value = data.total
+      const results = await Promise.all(projectIds.map(projectId => AuditService.getProjectAuditLogs(projectId, {limit: 5, offset: 0, sort_order: 'desc', sort_column: 'timestamp'})))
+      recentProjectsActivities.value = results.flatMap(({data}) => data.data).sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
     } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to fetch project audit logs'
-    } finally {
-      loading.value = false
-    }
-  }
-
-  async function fetchDocumentAuditLogs(documentType: string, documentId: string, params: {
-    limit?: number
-    offset?: number
-    sortOrder?: string
-  }) {
-    loading.value = true
-    error.value = null
-    try {
-      const {data} = await AuditService.getDocumentAuditLogs(documentType, documentId, params)
-      auditLogs.value = data.data
-      totalLogs.value = data.total
-    } catch (err) {
-      error.value = err instanceof Error ? err.message : 'Failed to fetch document audit logs'
+      error.value = err instanceof Error ? err.message : 'Failed to fetch recent activity'
     } finally {
       loading.value = false
     }
@@ -72,7 +50,7 @@ export const useAuditStore = defineStore('audit', () => {
     loading,
     error,
     fetchAuditLogs,
-    fetchProjectAuditLogs,
-    fetchDocumentAuditLogs
+    fetchProjectsRecentActivity,
+    recentProjectsActivities
   }
 }) 

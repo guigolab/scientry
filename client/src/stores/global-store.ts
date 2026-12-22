@@ -1,13 +1,18 @@
 import { defineStore } from 'pinia'
-import { useToast, useColors } from 'vuestic-ui'
-import { LinkType, ModelKeys, Theme } from '../data/types';
+import { useToast } from '../services/primevue/toast'
+import { useColors } from '../services/primevue/colors'
+import { ModelKeys, Theme } from '../data/types';
 import AuthService from '../services/clients/AuthService';
 import { catchError } from '../composables/toastMessages';
 import StatsService from '../services/clients/StatsService';
 
 const STORAGE_KEY = 'theme';
 const savedTheme = localStorage.getItem(STORAGE_KEY) || 'light'
-const { init } = useToast()
+
+// Lazy toast initialization - only call useToast when needed
+function getToast() {
+    return useToast()
+}
 
 const AUTH_KEY = 'auth'
 const isAuth = localStorage.getItem(AUTH_KEY) === 'true'
@@ -15,10 +20,6 @@ const initUser = {
   name: '',
   role: '',
   projects: [] as string[]
-}
-const initUserForm = {
-  name: '',
-  password: ''
 }
 
 const initCounts: Record<ModelKeys, number> = {
@@ -28,30 +29,33 @@ const initCounts: Record<ModelKeys, number> = {
   protocols: 0,
   images: 0
 }
+
 export const useGlobalStore = defineStore('global', {
   state: () => {
     return {
-      isSidebarVisible: true,
       user: { ...initUser },
       loading: false,
-      counts: {
-        ...initCounts
-      } as Record<ModelKeys, number>,
-      userForm: { ...initUserForm },
+      counts: { ...initCounts } as Record<ModelKeys, number>,
       isAuthenticated: isAuth,
       recordStats: [] as [string, number][],
-      protocolStats: [] as [string, number][],
       showLoginModal: false,
-      imageStats: [] as [string, number][],
+      isSidebarVisible: true,
       showDeleteConfirmation: false,
       theme: savedTheme,
-      toast: init
+      toast: (options: any) => getToast().init(options),
+      breadcrumbs: [] as Array<{ label: string; to?: any }>
     }
   },
 
   actions: {
+    toggleSidebar() {
+      this.isSidebarVisible = !this.isSidebarVisible
+    },
     toggleLoginModal() {
       this.showLoginModal = !this.showLoginModal
+    },
+    setBreadcrumbs(breadcrumbs: Array<{ label: string; to?: any }>) {
+      this.breadcrumbs = breadcrumbs
     },
 
     setTheme(value: Theme) {
@@ -70,11 +74,7 @@ export const useGlobalStore = defineStore('global', {
       }
     },
 
-    changeUserName(name: string) {
-      this.user.name = name
-    },
     setUser(data: Record<string, any>) {
-
       this.user.name = data.name
       this.user.role = data.role
       this.user.projects = data.projects
@@ -86,7 +86,7 @@ export const useGlobalStore = defineStore('global', {
       try {
         const { data } = await AuthService.login({ name, password })
         this.setUser(data)
-        this.toast({ message: `Welcome ${this.user.name}!`, color: 'success' })
+        // Toast will be shown from the Login component after navigation
       } catch (error) {
         console.error(error)
         this.toast({ message: 'Bad user or password', color: 'danger' })
@@ -127,19 +127,6 @@ export const useGlobalStore = defineStore('global', {
         this.loading = true
         const { data } = await StatsService.getRecordStats(field, query)
         this.recordStats = Object.entries(data)
-      } catch (error) {
-        catchError(error)
-      } finally {
-        this.loading = false
-      }
-    },
-    async getLinkStats(field: string, type: LinkType, query: Record<string, any>) {
-      const q = { type, ...query }
-      try {
-        this.loading = true
-        const { data } = await StatsService.getLinkStats(field, q)
-        if (type === 'images') this.imageStats = Object.entries(data)
-        else this.protocolStats = Object.entries(data)
       } catch (error) {
         catchError(error)
       } finally {

@@ -1,21 +1,31 @@
 <template>
     <div class="row align-center">
         <div class="flex flex-grow">
-            <VaBadge :text="field.isIdField?'ID':''" color="warning" overlap placement="top-start">
+            <Badge v-if="field.isIdField" value="ID" severity="warning" class="id-badge">
                 <span>{{ field.key }}</span>
-            </VaBadge>
-            <VaIcon @click="sortItems(field.key)" style="margin-left: 3px;cursor: pointer;" color="textPrimary"
-                :name="recordStore.sort.sort_column === field.key ? sortIcons[sortStep] : 'swap_vert'"></VaIcon>
-            <VaBadge :dot="Object.values(field.payload).filter(Boolean).length > 0" overlap color="info">
-                <VaButtonDropdown stick-to-edges :close-on-content-click="false" size="small" preset="secondary"
-                    color="textPrimary" icon="fa-filter">
+            </Badge>
+            <span v-else>{{ field.key }}</span>
+            <i 
+                @click="sortItems(field.key)" 
+                :class="getPrimeIcon(recordStore.sort.sort_column === field.key ? sortIcons[sortStep] : 'swap_vert')" 
+                style="margin-left: 3px; cursor: pointer; font-size: 0.875rem; color: var(--p-text-color);"
+            ></i>
+            <Badge :value="Object.values(field.payload).filter(Boolean).length > 0" severity="info">
+                <Button 
+                    size="small" 
+                    outlined
+                    severity="secondary"
+                    icon="pi pi-filter"
+                    @click="toggleFilterPanel"
+                />
+                <OverlayPanel ref="filterPanel" :dismissable="true">
                     <div class="layout va-gutter-3" style="max-width: 200px;">
                         <DynamicFilterField :key="field.key" :field="field" :model-name="modelName"
                             :project-id="projectId" @update-query="debounceSearchFormUpdate">
                         </DynamicFilterField>
                     </div>
-                </VaButtonDropdown>
-            </VaBadge>
+                </OverlayPanel>
+            </Badge>
         </div>
         <!-- <div class="flex">
             <VaBadge :dot="Object.values(field.payload).filter(Boolean).length > 0" overlap color="info">
@@ -37,6 +47,10 @@ import DynamicFilterField from '../filters/DynamicFilterField.vue';
 import { QueryOperator } from '../../data/types';
 import { useRecordStore } from '../../stores/record-store';
 import { debounce } from '../../composables/debounce';
+import Button from 'primevue/button';
+import OverlayPanel from 'primevue/overlaypanel';
+import Badge from 'primevue/badge';
+import { getPrimeIcon } from '../../services/primevue/icon-mapping';
 
 const props = defineProps<{
     projectId: string,
@@ -50,6 +64,11 @@ const sortSteps = ['asc', 'desc', null]
 
 const sortStep = ref(sortSteps.lastIndexOf(null))
 const recordStore = useRecordStore()
+const filterPanel = ref<InstanceType<typeof OverlayPanel> | null>(null)
+
+function toggleFilterPanel(event: Event) {
+    filterPanel.value?.toggle(event)
+}
 
 
 

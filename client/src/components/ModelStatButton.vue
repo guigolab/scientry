@@ -1,5 +1,5 @@
 <template>
-  <VaButton
+  <Button
     :to="{ 
       name: routeName,
       params: { 
@@ -8,11 +8,11 @@
       } 
     }"
     class="pa-0 ml-1"
-    color="textPrimary"
-    preset="plain"
+    text
+    severity="secondary"
   >
     <Counter :duration="1000" :target-value="value" />
-  </VaButton>
+  </Button>
 </template>
 
 <script>

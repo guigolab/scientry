@@ -1,6 +1,6 @@
 <template>
-    <VaCard outlined squared color="backgroundElement">
-        <VaCardContent>
+    <Card class="model-details-card">
+        <template #content>
             <div class="row align-center">
                 <div class="flex">
                     <h3 class="va-h6">
@@ -10,25 +10,27 @@
                         model.description ? model.description : 'No description available' }}</p>
                 </div>
                 <div v-if="model.reference_model" class="flex">
-                    <VaChip color="backgroundPrimary" size="small" icon="fa-link">{{
-                        model.reference_model }}</VaChip>
+                    <Chip severity="secondary" size="small">
+                        <i class="pi pi-link" style="font-size: 0.75rem; margin-right: 0.25rem;"></i>
+                        {{ model.reference_model }}
+                    </Chip>
                 </div>
                 <div class="flex" v-if="model.inherit_reference_id">
-                    <VaChip size="small" color="warning">
+                    <Chip size="small" severity="warning">
                         Inherits IDs from {{ model.reference_model }}
-                    </VaChip>
+                    </Chip>
                 </div>
             </div>
-        </VaCardContent>
-        <VaCardContent>
+        </template>
+        <template #content>
             <p> <strong>ID Fields: </strong></p>
             <div style="padding-left: 6px;" class="row">
                 <div class="flex lg12 md12 sm12">
                     {{ model.id_format.join(', ') }}
                 </div>
             </div>
-        </VaCardContent>
-        <VaCardContent>
+        </template>
+        <template #content>
             <p> <strong>Fields: </strong></p>
             <div style="padding-left: 6px;" v-for="field in model.fields" class="row">
                 <div class="flex lg12 md12 sm12 xs12">
@@ -55,12 +57,14 @@
                     </ul>
                 </div>
             </div>
-        </VaCardContent>
-    </VaCard>
+        </template>
+    </Card>
 
 </template>
 <script setup lang="ts">
 import { ResearchModel } from '../../data/types';
+import Chip from 'primevue/chip';
+import Card from 'primevue/card';
 
 const props = defineProps<{
     model: ResearchModel

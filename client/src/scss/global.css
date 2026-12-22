@@ -1,0 +1,461 @@
+/* ========================================
+   SCIENTRY - Global Styles
+   Tailwind CSS + PrimeVue Integration
+   ======================================== */
+
+/* Tailwind CSS v4 - CSS-first configuration */
+@import "tailwindcss";
+
+/* Tailwind v4 Theme Configuration - Neutral Data-Intensive Palette */
+@theme {
+  /* Custom shadows using CSS variables */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-md: 0 4px 6px rgba(0, 0, 0, 0.07);
+  --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.1);
+  --shadow-xl: 0 20px 25px rgba(0, 0, 0, 0.12);
+  
+  /* Neutral Data-Intensive Color Palette */
+  /* Slate scale - professional, neutral, data-friendly */
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #f1f5f9;
+  --color-slate-200: #e2e8f0;
+  --color-slate-300: #cbd5e1;
+  --color-slate-400: #94a3b8;
+  --color-slate-500: #64748b;
+  --color-slate-600: #475569;
+  --color-slate-700: #334155;
+  --color-slate-800: #1e293b;
+  --color-slate-900: #0f172a;
+  
+  /* Semantic colors - muted, professional */
+  --color-emerald-500: #10b981;
+  --color-emerald-600: #059669;
+  --color-sky-500: #0ea5e9;
+  --color-sky-600: #0284c7;
+  --color-amber-500: #f59e0b;
+  --color-amber-600: #d97706;
+  --color-red-500: #ef4444;
+  --color-red-600: #dc2626;
+}
+
+/* PrimeVue Theme Variables - RGB variants for alpha compositing */
+:root {
+    /* Primary Colors RGB - neutral slate palette */
+    --va-primary-rgb: 71, 85, 105; /* slate-600 */
+    --va-secondary-rgb: 100, 116, 139; /* slate-500 */
+    
+    /* Semantic Colors RGB - muted, data-friendly */
+    --va-success-rgb: 5, 150, 105; /* emerald-600 */
+    --va-info-rgb: 2, 132, 199; /* sky-600 */
+    --va-warning-rgb: 217, 119, 6; /* amber-600 */
+    --va-danger-rgb: 220, 38, 38; /* red-600 */
+    
+    /* Neutral Colors RGB */
+    --va-dark-rgb: 15, 23, 42; /* slate-900 */
+    --va-neutral-rgb: 148, 163, 184; /* slate-400 */
+    
+    /* Background Colors RGB - mapped from PrimeVue surface colors */
+    --va-background-element-rgb: 241, 245, 249; /* slate-100 */
+    --va-background-border-rgb: 203, 213, 225; /* slate-300 */
+    
+    /* Gradient Overlays - using neutral PrimeVue colors */
+    --gradient-primary: linear-gradient(135deg, rgba(var(--p-primary-color-rgb, 71, 85, 105), 0.08) 0%, rgba(var(--p-primary-color-rgb, 100, 116, 139), 0.08) 100%);
+    --gradient-success: linear-gradient(135deg, rgba(var(--p-success-color-rgb, 5, 150, 105), 0.08) 0%, rgba(var(--p-success-color-rgb, 5, 150, 105), 0.04) 100%);
+    --gradient-info: linear-gradient(135deg, rgba(var(--p-info-color-rgb, 2, 132, 199), 0.08) 0%, rgba(var(--p-info-color-rgb, 2, 132, 199), 0.04) 100%);
+    --gradient-warning: linear-gradient(135deg, rgba(var(--p-warning-color-rgb, 217, 119, 6), 0.08) 0%, rgba(var(--p-warning-color-rgb, 217, 119, 6), 0.04) 100%);
+    
+}
+
+/* Vuestic-UI to PrimeVue CSS Variable Mapping */
+:root {
+    /* Map vuestic variables to PrimeVue equivalents for backward compatibility */
+    /* Using neutral, data-intensive palette */
+    --va-primary: var(--p-primary-color, #475569);
+    --va-secondary: var(--p-secondary-color, #64748b);
+    --va-success: var(--p-success-color, #059669);
+    --va-info: var(--p-info-color, #0284c7);
+    --va-warning: var(--p-warning-color, #d97706);
+    --va-danger: var(--p-danger-color, #dc2626);
+    --va-background-element: var(--p-surface-100, #f1f5f9);
+    --va-background-border: var(--p-border-color, #cbd5e1);
+    --va-text-primary: var(--p-text-color, #0f172a);
+    --va-text-secondary: var(--p-text-muted-color, #64748b);
+    --va-text-inverted: var(--p-surface-0, #ffffff);
+}
+
+/* Custom Component Styles - Using Tailwind @layer for better organization */
+@layer components {
+    /* Header Components */
+    .header-content {
+        @apply flex justify-between items-start gap-8 flex-wrap;
+    }
+
+    .title-section h1 {
+        @apply mb-2;
+    }
+
+    .title-section .va-text-secondary,
+    .title-section .text-muted {
+        @apply text-base;
+        color: var(--p-text-muted-color, #64748b);
+    }
+
+    .action-buttons {
+        @apply flex gap-2 items-center;
+    }
+
+    /* Statistics Summary Cards */
+    .statistics-summary .stat-card {
+        @apply w-full h-full transition-all duration-300 rounded-xl overflow-hidden;
+    }
+
+    .statistics-summary .stat-card:hover {
+        @apply -translate-y-1 shadow-xl;
+    }
+
+    .stat-content {
+        @apply flex items-center gap-6;
+    }
+
+    .stat-details h3 {
+        @apply text-3xl font-bold text-slate-700;
+    }
+
+    .stat-details p {
+        @apply m-0 text-sm;
+    }
+
+    /* Position Utilities */
+    .relative-position {
+        @apply relative;
+    }
+
+    /* Loading Overlay */
+    .loading-overlay {
+        @apply absolute inset-0 bg-white/80 flex items-center justify-center z-[1000];
+        border-radius: inherit;
+    }
+
+    /* Alert Component */
+    .alert {
+        @apply flex items-start gap-3 p-4 rounded-lg mb-4;
+    }
+
+    .alert-icon {
+        @apply flex items-center text-xl shrink-0;
+    }
+
+    .alert-info {
+        @apply bg-blue-50 text-blue-600 border border-blue-200;
+    }
+
+    .alert-warning {
+        @apply bg-amber-50 text-amber-600 border border-amber-200;
+    }
+
+    .alert-danger {
+        @apply bg-red-50 text-red-600 border border-red-200;
+    }
+
+    .alert-success {
+        @apply bg-emerald-50 text-emerald-600 border border-emerald-200;
+    }
+
+    .alert-border-left {
+        @apply border-l-4;
+        border-left-color: inherit;
+    }
+
+    .alert-outline {
+        @apply bg-transparent border;
+        border-color: inherit;
+    }
+
+    /* Model Cards */
+    .model-card {
+        @apply h-full transition-all duration-300 rounded-xl border-l-4 border-transparent;
+    }
+
+    .model-card:hover {
+        @apply -translate-y-1 shadow-xl;
+    }
+
+    .model-card.has-reference {
+        @apply border-l-emerald-500;
+    }
+
+    .model-card:not(.has-reference) {
+        @apply border-l-blue-600;
+    }
+
+    .model-header {
+        @apply flex justify-between items-center gap-4 flex-wrap;
+    }
+
+    .model-title-section {
+        @apply flex items-center flex-1;
+    }
+
+    .model-name-button {
+        @apply p-0 text-left;
+    }
+
+    .model-name-button:hover h3 {
+        @apply text-blue-600;
+    }
+
+    .model-stats {
+        @apply flex justify-around items-center gap-4;
+    }
+
+    /* Typography Utilities - Backward compatibility for vuestic-ui classes */
+    .va-h1, .h1 {
+        @apply text-4xl font-bold leading-tight text-slate-800 m-0;
+    }
+
+    .va-h2, .h2 {
+        @apply text-3xl font-bold leading-snug text-slate-800 m-0;
+    }
+
+    .va-h3, .h3 {
+        @apply text-2xl font-semibold leading-normal text-slate-800 m-0;
+    }
+
+    .va-h4, .h4 {
+        @apply text-xl font-semibold leading-normal text-slate-800 m-0;
+    }
+
+    .va-h5, .h5 {
+        @apply text-lg font-semibold leading-normal text-slate-800 m-0;
+    }
+
+    .va-h6, .h6 {
+        @apply text-base font-semibold leading-normal text-slate-800 m-0;
+    }
+
+    .va-text-primary {
+        color: var(--p-text-color, #1e293b);
+    }
+
+    .va-text-secondary,
+    .text-muted {
+        color: var(--p-text-muted-color, #64748b);
+    }
+
+    .va-text-danger {
+        color: var(--p-danger-color, #ef4444);
+    }
+
+    .va-text-success {
+        color: var(--p-success-color, #06d6a0);
+    }
+
+    .va-text-warning {
+        color: var(--p-warning-color, #f59e0b);
+    }
+
+    .va-text-info {
+        color: var(--p-info-color, #3b82f6);
+    }
+
+    .va-text-capitalize {
+        @apply capitalize;
+    }
+
+    .va-link {
+        color: var(--p-primary-color, #2c82e0);
+        @apply no-underline transition-colors duration-200;
+    }
+
+    .va-link:hover {
+        color: var(--p-primary-color, #2c82e0);
+        @apply underline;
+    }
+
+    /* List Utilities - Backward compatibility */
+    .va-unordered,
+    .va-unordered ul {
+        @apply list-disc pl-6 my-2;
+    }
+
+    .va-unordered li {
+        @apply mb-1 leading-relaxed;
+    }
+
+    .va-ordered,
+    .va-ordered ol {
+        @apply list-decimal pl-6 my-2;
+    }
+
+    .va-ordered li {
+        @apply mb-1 leading-relaxed;
+    }
+
+    /* Spacer utility */
+    .spacer {
+        @apply flex-1;
+    }
+
+    /* Section Headers */
+    .section-header {
+        @apply flex items-center gap-2;
+    }
+
+    .section-header h2 {
+        @apply m-0;
+    }
+}
+
+/* Page Transitions */
+@layer utilities {
+    .page-fade-enter-active,
+    .page-fade-leave-active {
+        @apply transition-all duration-300;
+        transition-property: opacity, transform;
+    }
+
+    .page-fade-enter-from {
+        @apply opacity-0 translate-y-2.5;
+    }
+
+    .page-fade-leave-to {
+        @apply opacity-0 -translate-y-2.5;
+    }
+
+    .loading-state {
+        @apply flex flex-col items-center justify-center min-h-[60vh];
+    }
+
+    /* Backward compatibility padding utilities (pa = padding all) */
+    .pa-0 {
+        @apply p-0;
+    }
+
+    .pa-2 {
+        @apply p-2;
+    }
+
+    /* Backward compatibility gap utility */
+    .gap-4 {
+        @apply gap-4;
+    }
+}
+
+/* Responsive Adjustments */
+@layer components {
+    @media (max-width: 1200px) {
+        .stat-details h3 {
+            @apply text-3xl;
+        }
+    }
+
+    @media (max-width: 1024px) {
+        .stat-details h3 {
+            @apply text-2xl;
+        }
+
+        .header-content {
+            @apply gap-6;
+        }
+    }
+
+    @media (max-width: 768px) {
+        .header-content {
+            @apply flex-col gap-6;
+        }
+
+        .action-buttons {
+            @apply w-full flex-col gap-3;
+        }
+
+        .action-buttons button {
+            @apply w-full;
+        }
+
+        .title-section h1 {
+            @apply text-3xl;
+        }
+
+        .title-section .va-text-secondary,
+        .title-section .text-muted {
+            @apply text-sm;
+        }
+
+        .stat-content {
+            @apply flex-col items-start gap-4;
+        }
+
+        .stat-details h3 {
+            @apply text-2xl;
+        }
+
+        .stat-details p {
+            @apply text-xs;
+        }
+
+        .model-header {
+            @apply flex-col items-start;
+        }
+
+        .model-title-section {
+            @apply w-full;
+        }
+
+        .model-stats {
+            @apply flex-col items-stretch gap-2;
+        }
+
+        .section-header {
+            @apply flex-wrap gap-2;
+        }
+
+        .section-header h2 {
+            @apply text-xl;
+        }
+    }
+
+    @media (max-width: 480px) {
+        .title-section h1 {
+            @apply text-2xl;
+        }
+
+        .stat-content {
+            @apply p-3;
+        }
+
+        .stat-details h3 {
+            @apply text-xl;
+        }
+
+        .stat-details p {
+            @apply text-xs;
+        }
+
+        .model-card {
+            @apply border-l-[3px];
+        }
+
+        .model-name-button h3 {
+            @apply text-base;
+        }
+
+        .section-header {
+            @apply flex-col items-start;
+        }
+
+        .section-header h2 {
+            @apply text-lg;
+        }
+    }
+}
+
+/* Print Styles */
+@media print {
+    .action-buttons {
+        @apply hidden;
+    }
+
+    .model-card:hover {
+        @apply translate-y-0 shadow-none;
+    }
+}

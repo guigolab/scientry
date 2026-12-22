@@ -305,7 +305,15 @@ export type VaChartItem = {
 
 export type ColumnSizes = '1' | '2' | '3' | '4'
 
-export type EditMode = 'edit-controlled' | 'edit-override' | 'clone'
+export type EditMode = 'controlled' | 'override' | undefined // undefined when it is new model or clone
+
+// Form mode for ModelFormSidebar - determines context and behavior
+export type ModelFormMode = 
+    | 'project-form-create'      // Creating model in project form (stored in projectForm.models)
+    | 'project-form-edit'         // Editing model in project form (stored in projectForm.models)
+    | 'standalone-create'         // Creating model from Project.vue (directly posts to API)
+    | 'standalone-edit-controlled' // Editing existing model with records (default, restricted)
+    | 'standalone-edit-override'   // Editing existing model with records (override mode, full access)
 
 // ========================
 // Audit Types
@@ -339,5 +347,5 @@ export interface AuditLog {
   new_object?: Record<string, any>
   changes?: Record<string, any>
   metadata?: Record<string, any>
-  created: string
+  timestamp: {$date: string}
 }

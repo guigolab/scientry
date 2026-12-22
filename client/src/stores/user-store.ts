@@ -1,7 +1,12 @@
 import { defineStore } from 'pinia'
 import { User } from '../data/types'
 import AuthService from '../services/clients/AuthService'
-import { useToast } from 'vuestic-ui/web-components'
+import { useToast } from '../services/primevue/toast'
+
+// Lazy toast initialization - only call useToast when needed
+function getToast() {
+    return useToast()
+}
 
 const initSearchForm = {
     offset: 0,
@@ -20,16 +25,14 @@ const initForm: User = {
 export const useUserStore = defineStore('user', {
     state: () => {
         return {
-            user: undefined as User | undefined,
             users: [] as User[],
             nameToUpdate: null as string | null,
             showForm: false,
             userForm: { ...initForm },
-            showDetails: false,
             isLoading: false,
             searchForm: { ...initSearchForm },
             total: 0,
-            toast: useToast().init,
+            toast: (options: any) => getToast().init(options),
         }
     },
 

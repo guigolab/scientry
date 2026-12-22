@@ -1,12 +1,26 @@
 import { createRouter, createWebHistory, RouteRecordRaw } from 'vue-router'
 import { isAuthenticated, isAdmin, hasProjectAccess, hasEditAccess } from './nav-guards'
-import { projectRoutes } from './project'
-import { authRoutes } from './auth'
 
 const routes: Array<RouteRecordRaw> = [
   {
     path: '/:catchAll(.*)',
     redirect: { name: 'home' },
+  },
+  {
+    name: 'login',
+    path: '/login',
+    props: {
+      title: 'Login'
+    },
+    component: () => import('../pages/Login.vue')
+  },
+  {
+    name: 'unauthorized',
+    path: '/unauthorized',
+    props: {
+      title: 'You are unauthorized'
+    },
+    component: () => import('../pages/Unauthorized.vue')
   },
   {
     path: '/',
@@ -16,7 +30,84 @@ const routes: Array<RouteRecordRaw> = [
       {
         path: '',
         name: 'home',
-        component: () => import('../pages/Dashboard.vue'),
+        component: () => import('../pages/Home.vue')
+      },
+      {
+        path: '/projects',
+        name: 'projects',
+        component: () => import('../pages/Projects.vue')
+      },
+      {
+        path: '/project-form',
+        beforeEnter: [hasEditAccess],
+        name: 'project-form',
+        component: () => import('../pages/ProjectForm.vue')
+      },
+      {  
+        path: '/projects/:projectId',
+        props: true,
+        beforeEnter: [hasProjectAccess],
+        name: 'project',
+        component: () => import('../pages/Project.vue'),
+      },
+      {
+        path: '/projects/:projectId/:modelName',
+        beforeEnter: [hasProjectAccess],
+        name: 'model',
+        props: true,
+        component: () => import('../layouts/ModelLayout.vue'),
+        children: [
+          {
+            path: '',
+            name: 'details',
+            props: true,
+            component: () => import('../pages/Model.vue'),
+          },
+          {
+            path: 'records',
+            name: 'records',
+            props: true,
+            component: () => import('../pages/Records.vue')
+          },
+          {
+            path: 'records/edit',
+            name: 'records-edit',
+            props: true,
+            component: () => import('../pages/RecordsLiveEdit.vue')
+          },
+          {
+            path: 'protocols',
+            name: 'protocols',
+            props: route => ({
+              ...route.params,
+              type: 'protocols'
+            }), 
+            component: () => import('../pages/Links.vue')
+          },
+          {
+            path: 'images',
+            name: 'images',
+            props: route => ({
+              ...route.params,
+              type: 'images'
+            }), 
+            component: () => import('../pages/Links.vue')
+          },
+          {
+            path: 'upload/:type',
+            name: 'link-upload',
+            props: route => ({
+              ...route.params,
+            }), 
+            component: () => import('../pages/LinkUpload.vue')
+          }
+        ]
+      },
+      {
+        name: 'users',
+        path: '/users',
+        beforeEnter: [hasEditAccess],
+        component: () => import('../pages/Users.vue')
       },
       {
         path: '/audit-logs',
@@ -29,37 +120,8 @@ const routes: Array<RouteRecordRaw> = [
         name: 'docs',
         component: () => import('../pages/Documentation.vue'),
       },
-      {
-        name: 'users',
-        path: '/users',
-        beforeEnter: [hasEditAccess],
-        component: () => import('../pages/Users.vue')
-      },
-      {
-        path: '/project-form',
-        name: 'project-form',
-        beforeEnter: [hasEditAccess],
-        component: () => import('../pages/ProjectForm.vue')
-      },
-      {
-        path: '/projects',
-        name: 'projects',
-        component: () => import('../pages/Projects.vue')
-      },
     ]
-  },
-  ...authRoutes,
-  {
-    path: '/projects/:projectId',
-    props: true,
-    component: () => import('../layouts/ProjectLayout.vue'),
-    beforeEnter: [isAuthenticated, hasProjectAccess],
-    children: [
-      ...projectRoutes
-    ]
-  },
-
-
+  }
 ]
 
 

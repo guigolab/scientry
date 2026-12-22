@@ -1,44 +1,51 @@
 <template>
-    <VaForm ref="recordForm" tag="tr">
+    <tr ref="recordForm">
         <td class="layout va-gutter-3" v-if="refModel" colspan="1">
             <ReferenceSelect :model-name="modelName" :project-id="projectId" />
         </td>
         <td v-for="field in fields" :key="field.key" class="layout va-gutter-3" colspan="1">
             <component :is="resolveComponent(field)" v-model="recordStore.recordForm[field.key]"
-                :options="field.choices" :placeholder="field.key" :multiple="field.multi" :rules="getFieldRules(field)"
-                :messages="[field.description ?? '']">
-                <template #appendInner v-if="field.type === 'date'">
-                    <VaIcon color="secondary" name="fa-calendar" />
-                </template>
+                :options="field.choices" :placeholder="field.key" :multiple="field.multi"
+                :class="{ 'p-invalid': !isFieldValid(field) }"
+                :field="field"
+                @update:model-value="(v: any) => recordStore.recordForm[field.key] = v">
             </component>
+            <small v-if="!isFieldValid(field)" class="p-error">{{ getFieldError(field) }}</small>
         </td>
         <td class="layout va-gutter-3" colspan="1">
-            <VaButtonGroup>
-                <VaButton :loading="isLoading" preset="secondary" @click="handleSubmit" color="success" icon="fa-save">
-                </VaButton>
-                <VaButton preset="secondary" @click="handleFormReset" style="margin-left: 5px;" color="textPrimary"
-                    icon="fa-close">
-                </VaButton>
-            </VaButtonGroup>
+            <div class="button-group">
+                <Button :loading="isLoading" outlined @click="handleSubmit" severity="success" icon="pi pi-save">
+                </Button>
+                <Button outlined @click="handleFormReset" severity="secondary" icon="pi pi-times">
+                </Button>
+            </div>
         </td>
-    </VaForm>
+    </tr>
 </template>
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useModelStore } from '../../stores/model-store';
 import { useRecordStore } from '../../stores/record-store';
 import AuthService from '../../services/clients/AuthService';
-import { useToast, VaInput, VaSelect, useForm } from 'vuestic-ui';
+import { useToast } from '../../services/primevue/toast';
+import { useForm } from '../../services/primevue/form';
 import { AxiosError } from 'axios';
 import ReferenceSelect from '../inputs/ReferenceSelect.vue';
 import { catchError } from '../../composables/toastMessages';
+import InputText from 'primevue/inputtext';
+import InputNumber from 'primevue/inputnumber';
+import Calendar from 'primevue/calendar';
+import Dropdown from 'primevue/dropdown';
+import MultiSelect from 'primevue/multiselect';
+import Button from 'primevue/button';
 
 const props = defineProps<{
     projectId: string,
     modelName: string,
 }>()
 
-const { validate } = useForm('recordForm')
+const { formRef, validate } = useForm()
+const recordForm = formRef
 const { init } = useToast()
 
 const recordStore = useRecordStore()
@@ -54,12 +61,34 @@ const emit = defineEmits(['submit:success']);
 function resolveComponent(item: any) {
     switch (item.type) {
         case 'select':
-            return VaSelect;
+            return item.multi ? MultiSelect : Dropdown;
         case 'date':
-            return VaInput;
+            return Calendar;
+        case 'number':
+            return InputNumber;
         default:
-            return VaInput;
+            return InputText;
     }
+}
+
+function isFieldValid(field: any): boolean {
+    const value = recordStore.recordForm[field.key]
+    const rules = getFieldRules(field)
+    for (const rule of rules) {
+        const result = rule(value)
+        if (result !== true) return false
+    }
+    return true
+}
+
+function getFieldError(field: any): string {
+    const value = recordStore.recordForm[field.key]
+    const rules = getFieldRules(field)
+    for (const rule of rules) {
+        const result = rule(value)
+        if (result !== true) return result as string
+    }
+    return ''
 }
 
 /**
@@ -138,3 +167,11 @@ async function handleSubmit() {
 }
 
 </script>
+
+<style scoped>
+.button-group {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+}
+</style>

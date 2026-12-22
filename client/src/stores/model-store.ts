@@ -2,6 +2,8 @@ import { defineStore } from 'pinia'
 import {  ResearchModel, ResearchFilter } from '../data/types'
 import StatsService from '../services/clients/StatsService'
 
+import { ModelFormMode } from '../data/types'
+
 export const useModelStore = defineStore('model', {
     state: () => {
         return {
@@ -10,10 +12,13 @@ export const useModelStore = defineStore('model', {
             filters: [] as ResearchFilter[],
             refModel: null as ResearchModel | null,
             idFormat: [] as string[],
-            isUpdate: false,
             records: 0,
             protocols: 0,
             images: 0,
+            showModelFormSidebar: false,
+            editingModelIndex: null as number | null,
+            modelForm: undefined as ResearchModel | undefined,
+            formMode: 'standalone-create' as ModelFormMode,
         }
     },
     actions: {
@@ -31,6 +36,18 @@ export const useModelStore = defineStore('model', {
                 this.idFormat = [...this.currentModel.id_format]
             }
             this.refModel = models.find(({ name }) => name === this.currentModel?.reference_model) ?? null
+        },
+        openModelFormSidebar(mode: ModelFormMode, modelIndex?: number) {
+            this.formMode = mode
+            this.editingModelIndex = modelIndex ?? null
+            this.showModelFormSidebar = true
+        },
+        closeModelFormSidebar() {
+            this.showModelFormSidebar = false
+            this.editingModelIndex = null
+        },
+        setFormMode(mode: ModelFormMode) {
+            this.formMode = mode
         },
     }
 })

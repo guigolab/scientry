@@ -29,6 +29,7 @@ export const useProjectStore = defineStore('project', {
       showArchiveModal: false,
       selectedModel: undefined as ResearchModel | undefined,
       showUseTemplateModal: false,
+      projectSchemas: [] as ProjectSchema[],
       formStep: 0,
       isLoading: false,
       schema: null as ProjectSchema | null, //used for forms etc
@@ -59,6 +60,17 @@ export const useProjectStore = defineStore('project', {
         this.schema = { ...data }
       } catch (err) {
         catchError(err)
+      } finally {
+        this.isLoading = false
+      }
+    },
+    async getProjectSchemas(project_ids: string[]) {
+      try {
+        this.isLoading = true
+        const results = await Promise.all(project_ids.map(project_id => ProjectService.getProjectSchema(project_id)))
+        this.projectSchemas = results.map(result => ({ ...result.data }))
+      } catch (error) {
+        catchError(error)
       } finally {
         this.isLoading = false
       }
