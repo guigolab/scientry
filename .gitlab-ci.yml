@@ -2,6 +2,8 @@ variables:
   APP_NAME_FRONT: lims_client
   APP_NAME_BACK: lims_server
   BASE_PATH: /lims
+  # Flask host as seen from the Next container on the compose network.
+  API_PROXY_TARGET: http://lims_server:5000
 
 stages: 
   - build
@@ -20,7 +22,8 @@ build_containers:
   before_script:
     - echo $CI_REGISTRY_PASSWORD | docker login $CI_REGISTRY -u $CI_REGISTRY_USER --password-stdin
   script:
-    - docker build --build-arg BASE_PATH="$BASE_PATH" -t gitlab.hpc.crg.es:5005/monstre/lims/$APP_NAME_FRONT ./client
+    # Phase 11: build Next.js from front/scientry (Vue client/ is soft-decommissioned).
+    - docker build --build-arg BASE_PATH="$BASE_PATH" --build-arg API_PROXY_TARGET="$API_PROXY_TARGET" -t gitlab.hpc.crg.es:5005/monstre/lims/$APP_NAME_FRONT ./front/scientry
     - docker push gitlab.hpc.crg.es:5005/monstre/lims/$APP_NAME_FRONT
     - docker build -t gitlab.hpc.crg.es:5005/monstre/lims/$APP_NAME_BACK ./server
     - docker push gitlab.hpc.crg.es:5005/monstre/lims/$APP_NAME_BACK

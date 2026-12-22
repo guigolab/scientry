@@ -28,6 +28,8 @@ services:
     networks:
       - monstre
 
+  # Phase 11: Next.js frontend image (built from front/scientry in CI).
+  # Traefik still PathPrefix(`/lims`); image must be built with BASE_PATH=/lims.
   lims_client:
     image: gitlab.hpc.crg.es:5005/monstre/lims/lims_client
     labels:
@@ -35,12 +37,13 @@ services:
       - "traefik.http.routers.lims_client.rule=Host(`genome.crg.es`) && PathPrefix(`/lims`)"
       - "traefik.http.routers.lims_client.tls=true"
       - "traefik.http.routers.lims_client.entrypoints=web_https"
-      - "traefik.http.services.lims_client.loadBalancer.server.port=80"
+      - "traefik.http.services.lims_client.loadBalancer.server.port=3000"
 
     environment:
-      - API_PORT=${API_PORT}
-      - API_HOST=${API_HOST}
+      - API_PROXY_TARGET=http://${API_HOST}:5000
       - BASE_PATH=${BASE_PATH}
+      - PORT=3000
+      - HOSTNAME=0.0.0.0
 
     networks:
       - monstre
