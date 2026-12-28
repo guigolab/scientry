@@ -24,6 +24,9 @@ def check_models():
     problems = []
     for model in ResearchModel.objects.order_by('project_id', 'name'):
         errors = schema.validate_model({'fields': list(model.fields), 'id_format': list(model.id_format)})
+        name_problem = schema.name_error("Model name", model.name, schema.MODEL_NAME_FORBIDDEN)  # blocks cloning
+        if name_problem:
+            errors.append(name_problem)
         if errors:
             problems.append((model.project_id, model.name, errors))
     return problems

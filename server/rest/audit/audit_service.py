@@ -26,6 +26,9 @@ def get_audit_logs(args):
                 value = query_args.pop(key)
                 if value:  # an empty filter box means no filter
                     query_args[key] = parse_timestamp(value)
+        for key in query_args:
+            if key not in ('limit', 'offset', 'sort_column', 'sort_order', 'document_id'):
+                data.check_filter_key(key)
         project_ids = query_args.pop('project_id__in', None)
         if project_ids:
             project_ids = project_ids.split(',')

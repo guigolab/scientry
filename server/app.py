@@ -16,6 +16,8 @@ app = Flask(__name__)
 
 app.config.from_object(BaseConfig)
 app.config["JWT_TOKEN_LOCATION"] = ["cookies"]
+# every request body (file uploads included) is capped: Flask answers 413 above this
+app.config["MAX_CONTENT_LENGTH"] = int(os.getenv('MAX_UPLOAD_MB', 1024)) * 1024 * 1024
 
 # If true this will only allow the cookies that contain your JWTs to be sent
 # over https. In production, this should always be set to True

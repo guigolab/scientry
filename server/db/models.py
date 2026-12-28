@@ -71,7 +71,10 @@ class ResearchItem(db.DynamicDocument):
             {
                 'fields': ['project_id', 'item_id', 'model_name'],
                 'unique': True  # This enforces uniqueness
-            }
+            },
+            # the main query (a model's records in a project) and the parent -> children lookups
+            {'fields': ['project_id', 'model_name']},
+            {'fields': ['project_id', 'model_name', 'reference_id']},
         ],
         'strict': False
     }
@@ -158,9 +161,7 @@ class AuditLog(db.Document):
         'indexes': [
             'user',
             'action',
-            'document_type',
             'document_id',
-            'project_id',
             'timestamp',
             {'fields': ['project_id', 'document_type']},  # Compound index for project-specific queries
             {'fields': ['document_type', 'document_id']}  # Compound index for document history

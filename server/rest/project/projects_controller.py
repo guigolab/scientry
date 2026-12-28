@@ -3,7 +3,7 @@ from flask_restful import Resource
 from flask import Response, request
 from . import projects_service
 from flask_jwt_extended import jwt_required
-from wrappers import project_access, project_manager
+from wrappers import project_access, project_manager, admin
 from helpers import data as data_helper
 from helpers.user import get_current_user
 from db.enums import Roles
@@ -36,16 +36,29 @@ class ResearchProjectApi(Resource):
         project = projects_service.get_project(project_id)
         return Response(data_helper.dump_json(project.to_mongo().to_dict()), mimetype="application/json", status=200)
 
-class ArchiveResearchProjectApi(Resource):
     @jwt_required()
     @project_access.project_edit_access_required()
+    def put(self, project_id):
+        data = request.json if request.is_json else request.form
+        resp = projects_service.update_project(project_id, data)
+        return Response(data_helper.dump_json(resp), mimetype="application/json", status=200)
+
+    @jwt_required()
+    @admin.admin_required()  # irreversible: admins only (project managers archive)
+    def delete(self, project_id):
+        resp = projects_service.delete_project(project_id)
+        return Response(data_helper.dump_json(resp), mimetype="application/json", status=200)
+
+class ArchiveResearchProjectApi(Resource):
+    @jwt_required()
+    @project_access.project_edit_access_required(allow_archived=True)
     def patch(self, project_id):
         resp = projects_service.archive_project(project_id)
         return Response(data_helper.dump_json(resp), mimetype="application/json", status=200)
 
 class UnarchiveResearchProjectApi(Resource):
     @jwt_required()
-    @project_access.project_edit_access_required()
+    @project_access.project_edit_access_required(allow_archived=True)
     def patch(self, project_id):
         resp = projects_service.unarchive_project(project_id)
         return Response(data_helper.dump_json(resp), mimetype="application/json", status=200)

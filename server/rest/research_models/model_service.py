@@ -93,6 +93,9 @@ def create_model(project_id, data):
         raise BadRequest(description=f"Name is mandatory")
     
     name = name.strip()
+    problem = schema.name_error("Model name", name, schema.MODEL_NAME_FORBIDDEN)
+    if problem:
+        raise BadRequest(description=problem)
     data['name'] = name
     #check model doesnt exist
     existing_model = ResearchModel.objects(project_id=project_id, name=name).first()
@@ -143,22 +146,24 @@ def delete_model(project_id, model_name):
     ##delete ref_models and related data
     delete_model_related_data(project_id, model_name, user)
     
-    ref_models = ResearchModel.objects(project_id=project_id,reference_model=model_name)
+    # every descendant model (children, grandchildren...) goes with it
     ref_models_names = []
-    for ref_model in ref_models:
-        name = ref_model.name
-        ref_models_names.append(name)
-        delete_model_related_data(project_id, name, user)
-        create_audit_log(
-            user=user.name,
-            action=Actions.DELETE,
-            document_type=DocumentTypes.MODEL,
-            previous_object=ref_model.to_mongo().to_dict(),
-            document_id=name,
-            project_id=project_id,
-        )
-
-    ref_models.delete()
+    queue = [model_name]
+    while queue:
+        for ref_model in ResearchModel.objects(project_id=project_id, reference_model=queue.pop()):
+            name = ref_model.name
+            ref_models_names.append(name)
+            queue.append(name)
+            delete_model_related_data(project_id, name, user)
+            create_audit_log(
+                user=user.name,
+                action=Actions.DELETE,
+                document_type=DocumentTypes.MODEL,
+                previous_object=ref_model.to_mongo().to_dict(),
+                document_id=name,
+                project_id=project_id,
+            )
+            ref_model.delete()
     model.delete()
     
     # Create audit log
@@ -213,6 +218,9 @@ def update_model(project_id, model_name, data):
 
     # If name is being updated, check for conflicts
     if renamed:
+        problem = schema.name_error("Model name", new_name, schema.MODEL_NAME_FORBIDDEN)
+        if problem:
+            raise BadRequest(description=problem)
         existing_model = ResearchModel.objects(project_id=project_id, name=new_name).first()
         if existing_model:
             raise Conflict(description=f"A model with name {new_name} already exists for project {project_id}")

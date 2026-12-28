@@ -1,3 +1,4 @@
+from flask import request
 from flask_restful import Resource
 from . import file_service
 from flask_jwt_extended import jwt_required
@@ -7,7 +8,7 @@ from helpers.user import get_current_user
 class FileAPI(Resource):
     @jwt_required()
     def get(self, hash):
-        return file_service.download_protocol(hash, get_current_user())
+        return file_service.download_protocol(hash, get_current_user(), inline=request.args.get('inline') == 'true')
 
 class ProjectFilesAPI(Resource):
     @jwt_required()

@@ -3,6 +3,7 @@ from db.models import ResearchItem,ResearchModel,ResearchProject,FileLink
 from helpers import data as data_helper
 from werkzeug.exceptions import BadRequest,NotFound
 from mongoengine.queryset.visitor import Q
+from ..record import records_service
 
 """
 fetch records, models, protocols and projects counts
@@ -48,8 +49,12 @@ def get_stats(project_id, model_name, field, immutable_dict):
     if not model:
         raise NotFound(description=f"Model {model_name} of {project_id} not found")
     filter = query.pop('filter',None)
-    
+    keyword = query.pop('q', None)
+
     q_query =Q(item_id__icontains=filter) if filter else None
+    if keyword:
+        keyword_q = records_service.keyword_query(model, keyword)
+        q_query = keyword_q if q_query is None else q_query & keyword_q
 
     query = {**query, 'project_id':project_id, 'model_name':model_name}  
 

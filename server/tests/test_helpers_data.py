@@ -55,15 +55,18 @@ class TestCreateQuery:
         assert q == {"a": "1"} and qq is None
 
     def test_booleans(self):
-        q, _ = d.create_query({"archived": "false", "ok": "true"}, None)
+        q, _ = d.create_query({"archived": "false", "ok": "true"}, None, boolean_fields=("archived", "ok"))
         assert q == {"archived": False, "ok": True}
+
+    def test_text_true_false_stay_text_unless_the_field_is_boolean(self):
+        q, _ = d.create_query({"flag": "true", "other": "false"}, None, boolean_fields=("other",))
+        assert q == {"flag": "true", "other": False}
 
     def test_no_entry_becomes_none(self):
         assert d.create_query({"a": "No Entry"}, None)[0] == {"a": None}
 
-    def test_exists_false_becomes_none(self):
-        # characterisation of the existing '__exists' handling
-        assert d.create_query({"a__exists": "false"}, None)[0] == {"a__exists": None}
+    def test_exists_flag_is_a_real_boolean(self):
+        assert d.create_query({"a__exists": "false"}, None)[0] == {"a__exists": False}
         assert d.create_query({"a__exists": "true"}, None)[0] == {"a__exists": True}
 
     @pytest.mark.parametrize("op", ["__in", "__nin", "__all"])
@@ -99,8 +102,14 @@ class TestCreateQuery:
         assert qq.query == {"n__gt": "1,5"}
 
     def test_operator_matched_as_suffix_only(self):
-        q, _ = d.create_query({"foo__inner": "a,b"}, None)
-        assert q == {"foo__inner": "a,b"}
+        q, _ = d.create_query({"foo__in": "a,b"}, None)
+        assert q == {"foo__in": ["a", "b"]}
+
+    @pytest.mark.parametrize("key", ["foo__inner", "foo__where", "$where", "a.b", "foo__regex", "__in", "a__b__in"])
+    def test_unknown_operators_and_odd_keys_are_rejected(self, key):
+        from werkzeug.exceptions import BadRequest
+        with pytest.raises(BadRequest):
+            d.create_query({key: "x"}, None)
 
 
 class TestCreateTsv:

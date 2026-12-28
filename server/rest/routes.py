@@ -22,6 +22,7 @@ def initialize_routes(api):
     user_routes = [
         (users_controller.UsersApi, '/users', '/users/<name>'),
         (users_controller.UserProjectsApi, '/users/<name>/projects'),
+        (users_controller.UserPasswordApi, '/users/<name>/password'),
     ]
 
     ## GLOBAL STATS / LOOKUP
@@ -61,6 +62,7 @@ def initialize_routes(api):
         (stats_controller.RecordStatsApi, '/records/stats/<field>'),
         (records_controller.ItemsByProjectModelApi, '/projects/<project_id>/models/<model_name>/records'),
         (upload_controller.TsvUploadApi, '/projects/<project_id>/models/<model_name>/records/upload'),
+        (records_controller.ExportSelectedItemsApi, '/projects/<project_id>/models/<model_name>/records/export'),
         (records_controller.ItemByProjectModelApi, '/projects/<project_id>/models/<model_name>/records/<record_id>'),
         (records_controller.RelatedItemsByProjectModelApi, '/projects/<project_id>/models/<model_name>/records/<record_id>/related_records'),
     ]

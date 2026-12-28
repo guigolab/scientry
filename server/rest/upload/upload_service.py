@@ -8,7 +8,11 @@ from ..audit.audit_service import create_audit_logs
 from itertools import islice
 from db.enums import Actions, DocumentTypes
 import json
-    
+import os
+
+# a TSV is read into memory (decoded, then parsed in chunks): refuse files that would exhaust it
+TSV_MAX_BYTES = int(os.getenv('TSV_MAX_MB', 100)) * 1024 * 1024
+
 def upload_tsv(project_id,model_name, tsv, data):
     user = user_helper.get_current_user()
     
@@ -16,6 +20,13 @@ def upload_tsv(project_id,model_name, tsv, data):
         raise BadRequest(description='file field is mandatory')
     
     get_project(project_id)
+
+    stream = getattr(tsv, 'stream', tsv)
+    stream.seek(0, os.SEEK_END)
+    size = stream.tell()
+    stream.seek(0)
+    if size > TSV_MAX_BYTES:
+        raise BadRequest(description=f"The file is {size // 1024 // 1024} MB; the limit is {TSV_MAX_BYTES // 1024 // 1024} MB. Split it and import the parts")
 
     model = ResearchModel.objects(project_id=project_id, name=model_name).first()
 

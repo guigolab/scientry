@@ -7,8 +7,14 @@ import zipfile
 import tempfile
 
 
-def download_protocol(hash, user=None):
-    """`user`: when given, must be an admin or a member of a project that links this file."""
+def is_pdf(path):
+    with open(path, 'rb') as f:
+        return f.read(5) == b'%PDF-'
+
+def download_protocol(hash, user=None, inline=False):
+    """`user`: when given, must be an admin or a member of a project that links this file.
+    `inline`: show a PDF in the browser (preview). Only a file that really is a PDF is ever served inline: anything
+    else (html, svg...) stays an attachment, so an uploaded page can never run inside the app's origin."""
     protocol = File.objects(hash=hash).first()
     if not protocol:
         raise NotFound(description=f"{hash} not found!")
@@ -18,6 +24,10 @@ def download_protocol(hash, user=None):
     if not os.path.exists(file_path):
         raise NotFound(description=f"File {hash} not found!")
 
+    if inline and is_pdf(file_path):
+        response = send_file(file_path, mimetype='application/pdf', as_attachment=False)
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        return response
     return send_file(file_path, as_attachment=True)
 
 def download_project_model_files(project_id, model_name, type):

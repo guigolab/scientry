@@ -1,9 +1,12 @@
 from bson.json_util import dumps, JSONOptions, DatetimeRepresentation
 from mongoengine.queryset.visitor import Q
+from mongoengine import BooleanField
 from db.models import ResearchItem
 import csv
+import re
 from io import StringIO
 from helpers.filter import validate_number
+from werkzeug.exceptions import BadRequest
 
 def dump_json(response_dict, indent=4):
     json_options = JSONOptions()
@@ -26,27 +29,36 @@ def get_sort(args):
 
 RANGE_OPERATORS = ('gte', 'lte', 'gt', 'lt', 'size')
 LIST_OPERATORS = ('nin', 'all', 'in')
+# the only "__operator" suffixes a query-string filter may use; anything else is a 400, not a Mongo feature
+ALLOWED_OPERATORS = RANGE_OPERATORS + LIST_OPERATORS + (
+    'ne', 'exact', 'iexact', 'exists', 'contains', 'icontains', 'startswith', 'istartswith', 'endswith', 'iendswith')
 
-def create_query(args, q_query):
+def check_filter_key(key):
+    """`field` or `field__operator`; a field name cannot start with $ or contain . (nor be a "a__b" path)."""
+    field, _, operator = key.partition('__')
+    if not field or field.startswith('$') or '.' in field or (operator and operator not in ALLOWED_OPERATORS):
+        raise BadRequest(description=f"Invalid filter: {key}")
+
+def create_query(args, q_query, boolean_fields=()):
+    """`boolean_fields`: names of the document's real boolean fields; only their "true"/"false" become booleans
+    (a text attribute holding the word "true" is just text)."""
     query = {}
 
     for key, value in args.items():
+        check_filter_key(key)
         # Skip keys with empty values
         if not value:
             continue
         
-        if value == 'false':
-            value = False
-
-        if value == 'true':
-            value = True
-
-        if value == 'No Entry' or ( '__exists' in key and value == False):
-            value = None
-
-        # Handle greater than/less than conditions
-        # the operator is the last "__" segment of the key ("a__inner" is a field name, not "__in")
+        # the operator is the last "__" segment of the key
         operator = key.rsplit('__', 1)[-1] if '__' in key else None
+
+        if operator == 'exists':
+            value = value not in ('false', 'False', False)
+        elif key.partition('__')[0] in boolean_fields and value in ('true', 'false'):
+            value = value == 'true'
+        elif value == 'No Entry':
+            value = None
 
         if operator in RANGE_OPERATORS:
             q_query = add_range_filter(key, value, q_query)
@@ -92,6 +104,17 @@ def generate_response(format, fields, items, limit, offset, project_id=None, mod
         response = dict(total=total, data=list(items.skip(offset).limit(limit).as_pymongo()))
         return dump_json(response), "application/json"
 
+# "-80C", "+4 °C", "-1.5mm": a signed number with a short unit is data, and cannot carry a formula
+SIGNED_QUANTITY = re.compile(r'[+-]\d+([.,]\d+)?\s?°?[A-Za-z%]{0,4}')
+
+def spreadsheet_safe(text):
+    """Excel/Sheets run a cell starting with = + - @ as a formula: prefix such text with ' (numbers and signed
+    quantities are left alone). shortcut: other text that really starts with one of them is exported with a leading
+    ' (re-importing keeps it)."""
+    if text[:1] in ('=', '+', '-', '@', '\t', '\r') and not validate_number(text) and not SIGNED_QUANTITY.fullmatch(text):
+        return "'" + text
+    return text
+
 def create_tsv(items, fields, project_id=None, model_name=None):
     """
     Creates TSV from items with support for reference model fields using dot notation.
@@ -121,8 +144,24 @@ def create_tsv(items, fields, project_id=None, model_name=None):
     
     tsv.writerow(headers)
     
-    # Cache for reference records to avoid repeated lookups
+    # Cache of reference records ("Model:item_id" -> document or None), filled level by level before the rows are
+    # written: one query per model per level instead of one per distinct parent
     ref_record_cache = {}
+    items = list(items)
+    for field_path in field_list:
+        parts = field_path.split('.')
+        if parts[0] == model_name:
+            parts = parts[1:]
+        ids = {i.get('reference_id') for i in items} - {None, ''}
+        for ref_model_name in parts[:-1]:
+            wanted = [i for i in ids if f"{ref_model_name}:{i}" not in ref_record_cache]
+            if wanted:
+                found = {d['item_id']: d for d in ResearchItem.objects(
+                    project_id=project_id, model_name=ref_model_name, item_id__in=wanted).as_pymongo()}
+                for i in wanted:
+                    ref_record_cache[f"{ref_model_name}:{i}"] = found.get(i)
+            ids = {ref_record_cache[f"{ref_model_name}:{i}"].get('reference_id') for i in ids
+                   if ref_record_cache.get(f"{ref_model_name}:{i}")} - {None, ''}
     
     def get_nested_field_value(item, field_path, current_ref_id=None):
         """
@@ -192,7 +231,7 @@ def create_tsv(items, fields, project_id=None, model_name=None):
             elif value is None:
                 value = ""
             
-            new_row.append(str(value))
+            new_row.append(spreadsheet_safe(str(value)))
         
         tsv.writerow(new_row)
     
@@ -207,7 +246,8 @@ def query_documents(document_cls, args, q_query=None, sort_column=None, sort_ord
 
     Returns (queryset, parsed_query).
     """
-    query, q_query = create_query(args, q_query)
+    booleans = [name for name, field in document_cls._fields.items() if isinstance(field, BooleanField)]
+    query, q_query = create_query(args, q_query, booleans)
     items = document_cls.objects(**query)
     if q_query:
         items = items.filter(q_query)

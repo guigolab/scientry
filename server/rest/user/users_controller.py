@@ -34,10 +34,10 @@ class UsersApi(Resource):
     @project_manager.project_manager_required()
     def get(self, name=None):
         if name:
-            user = users_service.get_user(name)
+            user = users_service.get_user(name, actor=get_current_user())
             return Response(user.to_json(), mimetype="application/json", status=200)
         
-        total, data = users_service.get_users(**request.args)
+        total, data = users_service.get_users(**{**request.args, 'actor': get_current_user()})
         json_resp = dict(total=total,data=list(data.as_pymongo()))
         return Response(json.dumps(json_resp), mimetype="application/json", status=200)
 
@@ -59,6 +59,13 @@ class UsersApi(Resource):
     @admin.admin_required()
     def delete(self,name):
         message, status = users_service.delete_user(name, actor=get_current_user())
+        return Response(json.dumps(message), mimetype="application/json", status=status)
+
+class UserPasswordApi(Resource):
+    @jwt_required()
+    def put(self, name):
+        data = request.json if request.is_json else request.form
+        message, status = users_service.change_password(name, data, get_current_user())
         return Response(json.dumps(message), mimetype="application/json", status=status)
 
 class UserProjectsApi(Resource):

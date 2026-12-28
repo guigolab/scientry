@@ -34,11 +34,32 @@ class TestMembershipEscalation:
             us.update_user("bob", {"projects": ["p_3"]}, actor=pm)
 
     def test_pm_can_grant_own_projects_keep_and_remove(self, pm, make_user):
-        make_user("bob", Roles.RESEARCHER, projects=["p_2"])  # p_2 is hidden from the PM
-        us.update_user("bob", {"projects": ["p_2", "p_1"]}, actor=pm)   # keep p_2, add own p_1
+        make_user("amy", Roles.RESEARCHER)                                # no project yet: the PM can claim her
+        us.update_user("amy", {"projects": ["p_1"]}, actor=pm)
+        assert User.objects.get(name="amy").projects == ["p_1"]
+        make_user("cat", Roles.RESEARCHER, projects=["p_1", "p_2"])  # p_2 is hidden from the PM
+        us.update_user("cat", {"projects": ["p_2", "p_1"]}, actor=pm)          # keeping the hidden one is fine
+        us.update_user("cat", {"projects": ["p_2"]}, actor=pm)                 # removing the PM's own project is allowed
+        assert User.objects.get(name="cat").projects == ["p_2"]
+
+    def test_pm_cannot_strip_memberships_of_projects_they_do_not_hold(self, pm, make_user):
+        make_user("bob", Roles.RESEARCHER, projects=["p_1", "p_2"])
+        us.update_user("bob", {"projects": ["p_1"]}, actor=pm)         # tries to drop p_2
         assert sorted(User.objects.get(name="bob").projects) == ["p_1", "p_2"]
-        us.update_user("bob", {"projects": ["p_1"]}, actor=pm)          # removing is allowed
-        assert User.objects.get(name="bob").projects == ["p_1"]
+        us.update_user("bob", {"projects": []}, actor=pm)              # dropping their own p_1 works
+        assert User.objects.get(name="bob").projects == ["p_2"]
+
+    def test_pm_cannot_see_or_edit_users_of_other_teams(self, pm, make_user):
+        make_user("bob", Roles.RESEARCHER, projects=["p_2"])
+        make_user("amy", Roles.RESEARCHER, projects=["p_1"])
+        make_user("new", Roles.RESEARCHER)
+        total, found = us.get_users(actor=pm)
+        assert sorted(u.name for u in found) == ["amy", "new", "pm"]
+        for call in (lambda: us.update_user("bob", {"projects": ["p_1"]}, actor=pm),
+                     lambda: us.update_user("bob", {"password": "x"}, actor=pm),
+                     lambda: us.get_user("bob", actor=pm)):
+            with pytest.raises(Forbidden):
+                call()
 
     def test_create_checks_every_project(self, pm):
         with pytest.raises(Forbidden):

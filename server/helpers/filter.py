@@ -82,6 +82,7 @@ def normalize_values(fields, data):
             if math.isfinite(number):
                 coerced = int(text) if text.lstrip('+-').isdigit() else number
                 # only when the text round-trips ("007" or "2.50" would lose digits, so they stay text)
-                if str(coerced) == text:
+                # (and only what MongoDB can store: a 20-digit barcode is above 2**63 and stays text)
+                if str(coerced) == text and abs(coerced) < 2 ** 63:
                     data[field['key']] = coerced
     return data

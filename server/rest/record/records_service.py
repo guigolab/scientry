@@ -30,6 +30,19 @@ def clean_record_data(data):
         raise BadRequest(description=f"Invalid field name(s): {', '.join(map(str, bad))}")
     return cleaned
 
+KEYWORD_FIELD_TYPES = ('text', 'select', 'date')
+
+def keyword_query(model, keyword):
+    """Q matching `keyword` (case-insensitive substring) in the record id or any text/select/date attribute of
+    the model. A multi-select matches when one of its values does. Numbers are not searched (stored as numbers)."""
+    query = Q(item_id__icontains=keyword)
+    for field in model.fields:
+        key = field.get('key')
+        if key and field.get('type', 'text') in KEYWORD_FIELD_TYPES and '__' not in key and not key.startswith('$') \
+                and '.' not in key:
+            query |= Q(**{f"{key}__icontains": keyword})
+    return query
+
 def delete_records_with_audit(items, user, project_id):
     """Write one DELETE audit row per record (bulk insert), then delete the queryset. Returns the count."""
     docs = list(items)
@@ -54,20 +67,61 @@ def delete_descendant_records(project_id, model_name, item_ids, user):
                 queue.append((child_model, child_ids))
 
 def delete_items(project_id, model_name):
+    """Delete every record of the model and, with them, every record of the models below it (nothing is left orphaned)."""
     user = user_helper.get_current_user()
-    items = ResearchItem.objects(project_id=project_id, model_name=model_name)
-    count = delete_records_with_audit(items, user, project_id)
-    return f"A total of {count} records deleted!"
+    count = delete_records_with_audit(ResearchItem.objects(project_id=project_id, model_name=model_name), user, project_id)
+    below, queue = 0, [model_name]
+    while queue:
+        for child in ResearchModel.objects(project_id=project_id, reference_model=queue.pop()).scalar('name'):
+            below += delete_records_with_audit(ResearchItem.objects(project_id=project_id, model_name=child), user, project_id)
+            queue.append(child)
+    return f"A total of {count} records deleted!" + (f" ({below} records of the models below were deleted with them.)" if below else "")
+
+MAX_SELECTED = 10000
+
+def export_selected(project_id, model_name, body):
+    """Export the chosen records: body {"item_ids": [...], "fields": "a,b", "format": "tsv"|"json"|"jsonl"}."""
+    if not isinstance(body, Mapping):
+        raise BadRequest(description="A JSON object with item_ids is required")
+    item_ids = body.get('item_ids')
+    if not isinstance(item_ids, list) or not item_ids or not all(isinstance(i, str) for i in item_ids) \
+            or len(item_ids) > MAX_SELECTED:
+        raise BadRequest(description=f"item_ids must be a list of 1 to {MAX_SELECTED} record ids")
+    args = {'project_id': project_id, 'model_name': model_name, 'item_id__in': item_ids,
+            'format': body.get('format', 'tsv'), 'limit': MAX_SELECTED}
+    if body.get('fields'):
+        args['fields'] = body['fields']
+    return get_items(args)
+
+def delete_selected(project_id, model_name, item_ids):
+    """Delete the chosen records (with the records that reference them, like a single delete), audited."""
+    if not isinstance(item_ids, list) or not item_ids or not all(isinstance(i, str) for i in item_ids):
+        raise BadRequest(description="item_ids must be a non-empty list of record ids")
+    if len(item_ids) > MAX_SELECTED:
+        raise BadRequest(description=f"At most {MAX_SELECTED} records can be deleted at once")
+    user = user_helper.get_current_user()
+    get_model(project_id, model_name)
+    items = ResearchItem.objects(project_id=project_id, model_name=model_name, item_id__in=item_ids)
+    found = list(items.scalar('item_id'))
+    if not found:
+        raise NotFound(description="None of the selected records exist")
+    delete_descendant_records(project_id, model_name, found, user)
+    delete_records_with_audit(items, user, project_id)
+    return f"A total of {len(found)} records deleted!"
 
 def get_items(args):
     try:
         
         filter = args.pop('filter', None)
+        keyword = args.pop('q', None)
 
         q_query = None
         
         if filter:
             q_query =Q(item_id__icontains=filter)
+        if keyword:
+            keyword_q = keyword_query(get_model(args.get('project_id'), args.get('model_name')), keyword)
+            q_query = keyword_q if q_query is None else q_query & keyword_q
 
         limit, offset = data.get_pagination(args)     
         

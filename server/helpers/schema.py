@@ -22,6 +22,27 @@ RESERVED_MODEL_KEYS = RESERVED_KEYS | {'reference_id', 'save', 'update', 'modify
                                        'validate', 'clean', 'to_mongo', '_data', '_fields', '_meta'}
 FIELD_TYPES = ('text', 'number', 'date', 'select')
 
+# characters that break URL paths (/projects/<id>/..., /users/<name>) or control characters
+URL_UNSAFE_NAME = re.compile(r'[/\\?#%\x00-\x1f\x7f]')
+MAX_NAME_LENGTH = 128
+
+def name_error(label, value, extra_forbidden=''):
+    """Why `value` cannot be used as a user/project/model name (None if it can). Only applied to NEW or CHANGED
+    names: names already stored keep working. `extra_forbidden`: more characters to refuse (models: '.,$',
+    because a '.' is the separator in TSV column paths and ',' in field lists)."""
+    if not isinstance(value, str) or not value.strip():
+        return f"{label} is mandatory"
+    if value != value.strip():
+        return f"{label} cannot start or end with a space"
+    if len(value) > MAX_NAME_LENGTH:
+        return f"{label} cannot be longer than {MAX_NAME_LENGTH} characters"
+    if URL_UNSAFE_NAME.search(value) or any(c in value for c in extra_forbidden):
+        shown = ' '.join(['/', '\\', '?', '#', '%', *extra_forbidden])
+        return f"{label} cannot contain {shown} or control characters"
+    return None
+
+MODEL_NAME_FORBIDDEN = '.,$'
+
 def validate_model(model, partial=False, legacy_keys=()):
     """Schema errors of one model definition. `partial`: only validate the keys present (updates).
 
@@ -99,6 +120,10 @@ def validate_research_project_schema(content):
     for model in schema_models:
         if not model.get('name'):
             errors.append('Model is missing the name')
+        else:
+            problem = name_error("Model name", model['name'], MODEL_NAME_FORBIDDEN)
+            if problem:
+                errors.append(problem)
         ref_model_name = model.get('reference_model')
         if ref_model_name and ref_model_name not in schema_models_names:
             errors.append(f"Model {model} refers to {ref_model_name} that doesn't exists in the schema")

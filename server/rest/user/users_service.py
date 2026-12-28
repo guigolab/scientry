@@ -4,13 +4,15 @@ from mongoengine.queryset.visitor import Q
 from mongoengine.errors import NotUniqueError
 from werkzeug.exceptions import BadRequest, NotFound, Conflict, Forbidden
 from werkzeug.security import generate_password_hash, check_password_hash
-from helpers import auth
+from helpers import auth, schema
+from ..project.projects_service import archived_filter, page_projects
 import hmac
 
 FIELDS_TO_EXCLUDE=['password','id','created']
 # the only keys a client may write on a user (everything else, incl. mongoengine operators, is rejected)
 WRITABLE_FIELDS={'name','password','role','projects','avatar'}
 HASH_PREFIXES=('pbkdf2:','scrypt:')
+MIN_PASSWORD_LENGTH=8
 
 def hash_password(password):
     return generate_password_hash(password)
@@ -24,9 +26,13 @@ def verify_password(stored, given):
     return hmac.compare_digest(stored.encode(), given.encode())
 
 def get_users(offset=0,limit=20,
-                filter=None, project=None):
-    
+                filter=None, project=None, actor=None):
+    """`actor`: a non-admin only sees users that share a project with them, users with no project yet (the pool
+    they add to their projects) and themselves."""
     users = User.objects().exclude(*FIELDS_TO_EXCLUDE)
+    if actor is not None and not _is_admin(actor):
+        users = users.filter(Q(projects__in=list(actor.projects)) | Q(projects__size=0) | Q(projects__exists=False)
+                             | Q(name=actor.name))
     if project:
         users = users.filter(projects=project)
     if filter:
@@ -58,6 +64,12 @@ def _ensure_projects_exist(projects):
 def _is_admin(user):
     return bool(user) and user.role == Roles.ADMIN
 
+def _check_manages(actor, user):
+    """A non-admin may only touch themselves, users who share a project with them, or users with no project yet."""
+    if actor is not None and not _is_admin(actor) and user.name != actor.name \
+            and user.projects and not set(user.projects) & set(actor.projects):
+        raise Forbidden(description="You can only manage users who belong to one of your projects")
+
 def _check_new_memberships(actor, new_projects):
     """A non-admin can only hand out projects they are a member of themselves."""
     if actor is not None and not _is_admin(actor):
@@ -68,10 +80,20 @@ def _check_new_memberships(actor, new_projects):
 def _is_last_admin(user):
     return _is_admin(user) and User.objects(role=Roles.ADMIN).count() <= 1
 
+def _keep_an_admin(restore, message):
+    """Run after the write: two admins removing each other at the same moment both pass the pre-check, so
+    if no admin is left, undo this change. shortcut: if both racers undo, both changes revert (nothing lost)."""
+    if User.objects(role=Roles.ADMIN).count() == 0:
+        restore()
+        raise Conflict(description=message)
+
 def create_user(data, actor=None):
     """`actor`: the authenticated user performing the call (None for internal use)."""
     payload = _clean_payload(data, require=('name', 'password'))
     name = payload['name']
+    problem = schema.name_error("User name", name)
+    if problem:
+        raise BadRequest(description=problem)
     if actor is not None and not _is_admin(actor) and payload.get('role') in (Roles.ADMIN.value, Roles.PROJECTS_MANAGER.value):
         raise Forbidden(description="Only admins can create admin or project manager users")
 
@@ -98,6 +120,11 @@ def update_user(name, data, actor=None):
     payload = _clean_payload(data)
     if not payload:
         raise BadRequest(description="No update parameters, must provide at least one")
+    if 'name' in payload and payload['name'] != ex_user.name:
+        problem = schema.name_error("User name", payload['name'])
+        if problem:
+            raise BadRequest(description=problem)
+    _check_manages(actor, ex_user)
     if actor is not None and not _is_admin(actor):
         if _is_admin(ex_user):
             raise Forbidden(description="Only admins can modify admin users")
@@ -108,13 +135,17 @@ def update_user(name, data, actor=None):
             raise Forbidden(description="Only admins can change the role of a project manager (or your own)")
         if 'password' in payload and ex_user.role == Roles.PROJECTS_MANAGER and not is_self:
             raise Forbidden(description="Only admins can reset the password of another project manager")
-    if 'role' in payload and payload['role'] != Roles.ADMIN.value and _is_last_admin(ex_user):
+    demoting = 'role' in payload and payload['role'] != Roles.ADMIN.value and _is_admin(ex_user)
+    if demoting and _is_last_admin(ex_user):
         raise Conflict(description="Cannot demote the last admin")
 
     if 'projects' in payload:
         _ensure_projects_exist(payload['projects'])
-        # only memberships that are new for this user are checked: keeping or removing existing ones stays allowed
+        # only memberships that are new for this user are checked
         _check_new_memberships(actor, set(payload['projects']) - set(ex_user.projects))
+        if actor is not None and not _is_admin(actor):
+            # a non-admin can remove their own projects from the user, never the ones they do not hold
+            payload['projects'] = sorted(set(payload['projects']) | (set(ex_user.projects) - set(actor.projects)))
     if 'password' in payload:
         if not payload['password']:
             raise BadRequest(description="password cannot be empty")
@@ -123,8 +154,24 @@ def update_user(name, data, actor=None):
         ex_user.update(**payload)
     except Exception as e:
         raise BadRequest(description=f"Error: {e}")
-    
+    if demoting:
+        _keep_an_admin(lambda: ex_user.update(role=Roles.ADMIN), "Cannot demote the last admin")
+
     return f'{name} correctly updated', 201
+
+def change_password(name, data, actor):
+    """Self-service: only the account owner, who must give the current password."""
+    if actor.name != name:
+        raise Forbidden(description="You can only change your own password")
+    current, new = data.get('current_password'), data.get('new_password')
+    if not isinstance(current, str) or not isinstance(new, str):
+        raise BadRequest(description="current_password and new_password are mandatory")
+    if not verify_password(actor.password, current):
+        raise BadRequest(description="The current password is wrong")
+    if len(new) < MIN_PASSWORD_LENGTH:
+        raise BadRequest(description=f"The new password must have at least {MIN_PASSWORD_LENGTH} characters")
+    actor.update(password=hash_password(new))
+    return 'Password changed', 200
 
 def delete_user(name, actor=None):
     ex_user = User.objects(name=name).first()
@@ -134,17 +181,22 @@ def delete_user(name, actor=None):
         raise BadRequest(description="You cannot delete your own account")
     if _is_last_admin(ex_user):
         raise Conflict(description="Cannot delete the last admin")
+    snapshot = ex_user.to_mongo().to_dict()
     try:
         ex_user.delete()
     except Exception as e:
         raise BadRequest(description=f"Error: {e}")
+    if _is_admin(ex_user):
+        _keep_an_admin(lambda: User._get_collection().replace_one({'_id': snapshot['_id']}, snapshot, upsert=True),
+                       "Cannot delete the last admin")
     
     return f'{name} correctly deleted', 201
 
-def get_user(name):
+def get_user(name, actor=None):
     user = User.objects(name=name).exclude('password').first()
     if not user:
         raise NotFound(description=f"{name} not found")
+    _check_manages(actor, user)
     return user
     
 def login_user(data):
@@ -172,10 +224,9 @@ def login_user(data):
     
     return response
 
-def get_related_projects(name, filter=None, offset=0,limit=20,sort_order=None, archived=None):
-    archived = True if archived and archived == 'true' else False    
+def get_related_projects(name, filter=None, offset=0,limit=20,sort_order=None, archived=None, counts=None):
     user = get_user(name)
-    query = Q(**{'project_id__in':user.projects, 'archived':archived})
+    query = Q(project_id__in=user.projects, **archived_filter(archived))
     if filter:
         query &= Q(name__icontains=filter)
 
@@ -186,4 +237,4 @@ def get_related_projects(name, filter=None, offset=0,limit=20,sort_order=None, a
         sort = '-'+sort_column if sort_order == 'desc' else sort_column
         projects = projects.order_by(sort)
         
-    return projects.count(), list(projects.skip(int(offset)).limit(int(limit)).as_pymongo())
+    return page_projects(projects, offset, limit, counts)
