@@ -46,6 +46,7 @@ import {
 } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { notify } from "@/lib/notify"
+import { toMultiValues } from "@/lib/multi-value"
 import { RecordDeleteModal } from "@/components/modals/record-delete-modal"
 
 interface EditableRecord extends ResearchRecord {
@@ -519,9 +520,11 @@ export function RecordsEditModal({
                               />
                             ) : (
                               <div className="px-2 py-1">
-                                {Array.isArray(record[field.key])
-                                  ? record[field.key].join(", ")
-                                  : record[field.key]?.toString() || "-"}
+                                {field.type === "select" && field.multi
+                                  ? toMultiValues(record[field.key]).join(", ") || "-"
+                                  : Array.isArray(record[field.key])
+                                    ? record[field.key].join(", ")
+                                    : record[field.key]?.toString() || "-"}
                               </div>
                             )}
                           </TableCell>

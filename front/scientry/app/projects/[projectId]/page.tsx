@@ -1,39 +1,30 @@
 "use client"
 
-import { useEffect, useState, useCallback, useRef, Suspense } from "react"
+import { useEffect, useState, useCallback, useRef, useMemo, Suspense } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
-import dynamic from "next/dynamic"
+import Link from "next/link"
 import { PageHeader } from "@/components/page-header"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CardGridSkeleton } from "@/components/skeletons/layout-skeletons"
-import { Database, FileText, Image as ImageIcon, Archive, ArchiveRestore, Plus, Activity, Network, GitBranch } from "lucide-react"
-import { lookupProject, getModelStats, archiveProject, unarchiveProject, createModel } from "@/lib/api"
+import { Archive, ArchiveRestore, Plus, Activity, Network, Pencil, Trash2, CornerLeftUp } from "lucide-react"
+import { lookupProjectDetail, archiveProject, unarchiveProject, createModel, updateProject, deleteProject } from "@/lib/api"
 import { notify } from "@/lib/notify"
 import { seg } from "@/lib/url"
 import { useProject } from "@/contexts/project-context"
 import { Gated } from "@/components/gated"
-import { ModelCard } from "@/components/model-card"
+import { ModelMap, type MapModel } from "@/components/charts/model-map"
+import { Panel } from "@/components/panel"
+import { Tape, tapeVar } from "@/components/tape"
+import { tapeOf } from "@/lib/tape"
 import { ModelFormSidebar } from "@/components/model-form-sidebar"
 import { ModelFormStoreProvider, useModelFormStore } from "@/stores/model-form-store"
 import { ArchiveProjectModal } from "@/components/modals/archive-project-modal"
+import { EditProjectModal, DeleteProjectModal } from "@/components/modals/project-manage-modals"
+import { usePermissions } from "@/hooks/use-permissions"
 import { ProjectActivityFeed } from "@/components/project-activity-feed"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-
-// `ModelRelationshipGraph` drives D3 directly against the DOM (ResizeObserver, window resize
-// listeners) so it cannot render server-side. `ModelTreeView` is plain SVG/JSX (D3 only for
-// layout math) so it's safe to keep SSR-able — both are still split into their own chunk since
-// neither is needed until a project with models renders the relationship section.
-const ModelRelationshipGraph = dynamic(
-  () => import("@/components/charts/model-relationship-graph").then((m) => m.ModelRelationshipGraph),
-  { ssr: false, loading: () => <Skeleton className="h-full w-full rounded-lg" /> }
-)
-const ModelTreeView = dynamic(
-  () => import("@/components/charts/model-tree-view").then((m) => m.ModelTreeView),
-  { loading: () => <Skeleton className="h-full w-full rounded-lg" /> }
-)
 
 const ARCHIVED_REASON = "This project is archived and read-only"
 
@@ -43,36 +34,6 @@ interface MappedModel {
   counts: number
   protocols: number
   images: number
-}
-
-interface StatCardProps {
-  icon: React.ReactNode
-  value: number
-  label: string
-  color: "primary" | "success" | "warning" | "info"
-}
-
-function StatCard({ icon, value, label, color }: StatCardProps) {
-  const colorClasses = {
-    primary: "bg-primary/10 text-primary border-primary/30",
-    success: "bg-green-500/10 text-green-600 border-green-500/30",
-    warning: "bg-yellow-500/10 text-yellow-600 border-yellow-500/30",
-    info: "bg-blue-500/10 text-blue-600 border-blue-500/30",
-  }
-
-  return (
-    <Card>
-      <CardContent className="flex items-center gap-4 p-6">
-        <div className={`flex h-12 w-12 items-center justify-center rounded-lg border ${colorClasses[color]}`}>
-          {icon}
-        </div>
-        <div>
-          <p className="text-2xl font-bold">{value}</p>
-          <p className="text-sm text-muted-foreground">{label}</p>
-        </div>
-      </CardContent>
-    </Card>
-  )
 }
 
 function ProjectDetailsPageContent() {
@@ -94,7 +55,10 @@ function ProjectDetailsPageContent() {
   const [totalProtocols, setTotalProtocols] = useState(0)
   const [totalImages, setTotalImages] = useState(0)
   const [showArchiveModal, setShowArchiveModal] = useState(false)
-  const [relationshipView, setRelationshipView] = useState<"graph" | "tree">("graph")
+  const [showEditModal, setShowEditModal] = useState(false)
+  const [showDeleteModal, setShowDeleteModal] = useState(false)
+  const { isAdmin } = usePermissions()
+  const [hovered, setHovered] = useState<string | null>(null)
 
   const { open: openModelForm, setExistingModels } = useModelFormStore()
 
@@ -105,39 +69,18 @@ function ProjectDetailsPageContent() {
       // Only block the page on the first load; later refreshes (after model create, etc.) update in place.
       if (!hasLoadedStatsRef.current) setStatsLoading(true)
 
-      const stats = await lookupProject(projectId)
-      const statsEntries = Object.entries(stats)
-
-      const mapped: MappedModel[] = projectSchema.models.map((model) => {
-        const counts = statsEntries.find(([k]) => k === model.name)?.[1] ?? 0
-        return {
-          name: model.name,
-          refModel: model.reference_model,
-          counts: counts as number,
-          protocols: 0,
-          images: 0,
-        }
-      })
+      const stats = await lookupProjectDetail(projectId)
+      const mapped: MappedModel[] = projectSchema.models.map((model) => ({
+        name: model.name,
+        refModel: model.reference_model,
+        counts: stats[model.name]?.records ?? 0,
+        protocols: stats[model.name]?.protocols ?? 0,
+        images: stats[model.name]?.images ?? 0,
+      }))
       setMappedModels(mapped)
       setTotalRecords(mapped.reduce((sum, m) => sum + m.counts, 0))
-
-      const modelStatsPromises = mapped.map(async (model) => {
-        try {
-          const modelStats = await getModelStats(projectId, model.name)
-          return { name: model.name, protocols: modelStats.protocols || 0, images: modelStats.images || 0 }
-        } catch {
-          return { name: model.name, protocols: 0, images: 0 }
-        }
-      })
-
-      const modelStatsResults = await Promise.all(modelStatsPromises)
-      const updatedMapped = mapped.map((model) => {
-        const modelStats = modelStatsResults.find((s) => s.name === model.name)
-        return { ...model, protocols: modelStats?.protocols || 0, images: modelStats?.images || 0 }
-      })
-      setMappedModels(updatedMapped)
-      setTotalProtocols(updatedMapped.reduce((sum, m) => sum + m.protocols, 0))
-      setTotalImages(updatedMapped.reduce((sum, m) => sum + m.images, 0))
+      setTotalProtocols(mapped.reduce((sum, m) => sum + m.protocols, 0))
+      setTotalImages(mapped.reduce((sum, m) => sum + m.images, 0))
 
       setTimeout(() => {
         setExistingModels(projectSchema.models)
@@ -166,6 +109,16 @@ function ProjectDetailsPageContent() {
     await Promise.all([mutateProject(), mutateSchema()])
   }
 
+  const handleEditSave = async (description: string) => {
+    notify.success(await updateProject(projectId, description))
+    await Promise.all([mutateProject(), mutateSchema()])
+  }
+
+  const handleDeleteConfirm = async () => {
+    notify.success(await deleteProject(projectId))
+    router.push("/projects")
+  }
+
   const handleNewModelClick = () => {
     if (!projectSchema) return
     openModelForm({
@@ -185,9 +138,25 @@ function ProjectDetailsPageContent() {
     })
   }
 
-  const navigateToModel = (modelName: string) => {
-    router.push(`/projects/${seg(projectId)}/models/${encodeURIComponent(modelName)}`)
-  }
+  const mapModels = useMemo<MapModel[]>(() => {
+    const names = mappedModels.map((m) => m.name)
+    return mappedModels.map((m) => {
+      const schemaModel = projectSchema?.models.find((s) => s.name === m.name)
+      const parent = schemaModel?.reference_model
+      return {
+        name: m.name,
+        parent,
+        records: m.counts,
+        attributes: schemaModel?.fields.length ?? 0,
+        description: schemaModel?.description,
+        idFormat:
+          (schemaModel?.inherit_reference_id && parent ? `{${parent}}_` : "") +
+          (schemaModel?.id_format ?? []).map((f) => `{${f}}`).join("_"),
+        color: tapeOf(names, m.name),
+        href: `/projects/${seg(projectId)}/models/${encodeURIComponent(m.name)}`,
+      }
+    })
+  }, [mappedModels, projectSchema, projectId])
 
   // Consume the `?action=new-model` deep link from QuickActions on other pages.
   useEffect(() => {
@@ -239,6 +208,12 @@ function ProjectDetailsPageContent() {
         ]}
         actions={
           <>
+            <Gated allowed={canEditProject} disabledReason={isArchived ? ARCHIVED_REASON : null}>
+              <Button variant="outline" size="sm" onClick={() => setShowEditModal(true)}>
+                <Pencil className="mr-2 size-4" />
+                Edit
+              </Button>
+            </Gated>
             <Gated allowed={canEditProject}>
               <Button variant="outline" size="sm" onClick={handleArchiveClick}>
                 {isArchived ? (
@@ -254,6 +229,12 @@ function ProjectDetailsPageContent() {
                 )}
               </Button>
             </Gated>
+            {isArchived && isAdmin && (
+              <Button variant="outline" size="sm" className="text-destructive" onClick={() => setShowDeleteModal(true)}>
+                <Trash2 className="mr-2 size-4" />
+                Delete
+              </Button>
+            )}
             <Gated
               allowed={canEditProject}
               disabledReason={isArchived ? ARCHIVED_REASON : null}
@@ -268,119 +249,99 @@ function ProjectDetailsPageContent() {
       />
 
           <div className="flex flex-col gap-6 p-4 lg:p-6">
-            <div className="pb-6 border-b border-border">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-3 flex-wrap">
-                    <h1 className="text-3xl font-bold truncate">{projectSchema.name}</h1>
-                    <Badge variant={isArchived ? "secondary" : "default"}>
-                      {isArchived ? "Archived" : "Active"}
-                    </Badge>
-                    <span className="text-sm font-medium text-muted-foreground flex-shrink-0">
-                      v{projectSchema.version}
-                    </span>
-                  </div>
-                  <p className="text-sm text-muted-foreground mt-1.5 line-clamp-2">
-                    {projectSchema.description || "Project overview and model management"}
-                  </p>
-                </div>
+            <div>
+              <h1 className="truncate text-[1.625rem] font-extrabold leading-tight tracking-tight">{projectSchema.name}</h1>
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <Badge variant="outline" className="font-mono">{/^v/i.test(projectSchema.version) ? "" : "v"}{projectSchema.version}</Badge>
+                <Badge variant={isArchived ? "secondary" : "outline"} className={isArchived ? undefined : "border-transparent bg-success/12 text-success"}>
+                  {isArchived ? "Archived" : "Active"}
+                </Badge>
+                <span>
+                  {mappedModels.length} model{mappedModels.length === 1 ? "" : "s"} ·{" "}
+                  <span className="font-mono text-xs text-foreground">{totalRecords.toLocaleString()}</span> records ·{" "}
+                  {totalProtocols} protocols · {totalImages.toLocaleString()} images
+                </span>
               </div>
+              {projectSchema.description && (
+                <p className="mt-2 max-w-[70ch] text-sm text-muted-foreground">{projectSchema.description}</p>
+              )}
             </div>
 
             <Tabs defaultValue="overview">
               <TabsList>
-                <TabsTrigger value="overview">Overview</TabsTrigger>
+                <TabsTrigger value="overview">
+                  <Network className="mr-1.5 size-4" />
+                  Overview
+                </TabsTrigger>
                 <TabsTrigger value="activity">
                   <Activity className="mr-1.5 size-4" />
                   Activity
                 </TabsTrigger>
               </TabsList>
 
-              <TabsContent value="overview" className="flex flex-col gap-6">
-                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                  <StatCard icon={<Database className="size-5" />} value={mappedModels.length} label="Models" color="primary" />
-                  <StatCard icon={<FileText className="size-5" />} value={totalRecords} label="Total Records" color="success" />
-                  <StatCard icon={<FileText className="size-5" />} value={totalProtocols} label="Protocols" color="warning" />
-                  <StatCard icon={<ImageIcon className="size-5" />} value={totalImages} label="Images" color="info" />
-                </div>
-
-                <div>
-                  <h2 className="mb-4 text-xl font-semibold">Models</h2>
-                  {mappedModels.length > 0 ? (
-                    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                      {mappedModels.map((model) => (
-                        <ModelCard
-                          key={model.name}
-                          model={model}
-                          href={`/projects/${seg(projectId)}/models/${encodeURIComponent(model.name)}`}
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <Card>
-                      <CardContent className="flex flex-col items-center justify-center gap-4 py-12 text-center">
-                        <div className="flex h-20 w-20 items-center justify-center rounded-full bg-muted">
-                          <Database className="size-10 text-muted-foreground" />
-                        </div>
-                        <h3 className="text-lg font-semibold">No models yet</h3>
-                        <p className="text-muted-foreground">
-                          {canEditProject
-                            ? "Get started by creating your first model"
-                            : "No models available in this project"}
-                        </p>
-                        <Gated
-                          allowed={canEditProject}
-                          disabledReason={isArchived ? ARCHIVED_REASON : null}
-                        >
-                          <Button variant="default" onClick={handleNewModelClick}>
-                            <Plus className="mr-2 size-4" />
-                            Create Model
-                          </Button>
-                        </Gated>
-                      </CardContent>
-                    </Card>
-                  )}
-                </div>
-                {mappedModels.length > 0 && (
-                  <Card>
-                    <CardHeader>
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-3">
-                          <Database className="size-6 text-primary" />
-                          <CardTitle>Model Relationships</CardTitle>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <Button
-                            variant={relationshipView === "graph" ? "secondary" : "ghost"}
-                            size="sm"
-                            onClick={() => setRelationshipView("graph")}
-                          >
-                            <Network className="size-4 mr-2" />
-                            Graph
-                          </Button>
-                          <Button
-                            variant={relationshipView === "tree" ? "secondary" : "ghost"}
-                            size="sm"
-                            onClick={() => setRelationshipView("tree")}
-                          >
-                            <GitBranch className="size-4 mr-2" />
-                            Tree
-                          </Button>
-                        </div>
-                      </div>
-                    </CardHeader>
-                    <CardContent>
-                      <div className="w-full h-[500px] min-h-[500px]">
-                        {relationshipView === "graph" ? (
-                          <ModelRelationshipGraph models={mappedModels} onNodeClick={navigateToModel} />
-                        ) : (
-                          <ModelTreeView models={mappedModels} onNodeClick={navigateToModel} />
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
+              <TabsContent value="overview">
+                {mappedModels.length > 0 ? (
+                  <div className="grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+                    <Panel title="Model map" hint="Hover to trace a lineage · click to pin · double-click to open">
+                      <ModelMap models={mapModels} focus={hovered} onFocusChange={setHovered} />
+                    </Panel>
+                    <Panel title="Models" hint="records · attributes · files">
+                      <ul>
+                        {mapModels.map((m, i) => {
+                          const stats = mappedModels[i]
+                          return (
+                            <li key={m.name} className="border-b border-border last:border-0">
+                              <Link
+                                href={m.href}
+                                onMouseEnter={() => setHovered(m.name)}
+                                onMouseLeave={() => setHovered(null)}
+                                onFocus={() => setHovered(m.name)}
+                                onBlur={() => setHovered(null)}
+                                style={tapeVar(m.color)}
+                                className="flex items-center gap-4 px-4 py-3 outline-none transition-colors hover:bg-[color-mix(in_oklab,var(--c)_10%,var(--card))] focus-visible:bg-[color-mix(in_oklab,var(--c)_10%,var(--card))]"
+                              >
+                                <span className="flex min-w-0 flex-col items-start gap-1">
+                                  <Tape color={m.color} unroll={i}>{m.name}</Tape>
+                                  <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                    {m.parent ? (
+                                      <>
+                                        <CornerLeftUp className="size-3" aria-hidden />
+                                        from {m.parent}
+                                      </>
+                                    ) : (
+                                      "Root model"
+                                    )}
+                                  </span>
+                                </span>
+                                <span className="ml-auto flex shrink-0 gap-4 text-xs whitespace-nowrap text-muted-foreground">
+                                  <span><b className="font-mono font-semibold text-foreground">{m.records.toLocaleString()}</b> rec</span>
+                                  <span className="hidden sm:inline"><b className="font-mono font-semibold text-foreground">{m.attributes}</b> attr</span>
+                                  <span className="hidden sm:inline"><b className="font-mono font-semibold text-foreground">{(stats.protocols + stats.images).toLocaleString()}</b> files</span>
+                                </span>
+                              </Link>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </Panel>
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-input py-14 text-center">
+                    <Network className="size-8 text-muted-foreground" aria-hidden />
+                    <h3 className="font-semibold">No models yet</h3>
+                    <p className="max-w-[48ch] text-sm text-muted-foreground">
+                      {canEditProject
+                        ? "A model is like a spreadsheet: you define its columns, then records are its rows."
+                        : "No models available in this project"}
+                    </p>
+                    <Gated allowed={canEditProject} disabledReason={isArchived ? ARCHIVED_REASON : null}>
+                      <Button variant="default" onClick={handleNewModelClick}>
+                        <Plus className="mr-2 size-4" />
+                        Create Model
+                      </Button>
+                    </Gated>
+                  </div>
                 )}
-
               </TabsContent>
 
               <TabsContent value="activity">
@@ -396,6 +357,21 @@ function ProjectDetailsPageContent() {
         projectName={projectSchema?.name}
         archived={isArchived}
         onConfirm={handleArchiveConfirm}
+      />
+      <EditProjectModal
+        open={showEditModal}
+        onOpenChange={setShowEditModal}
+        projectName={projectSchema.name}
+        description={projectSchema.description ?? ""}
+        onSave={handleEditSave}
+      />
+      <DeleteProjectModal
+        open={showDeleteModal}
+        onOpenChange={setShowDeleteModal}
+        projectId={projectId}
+        modelCount={mappedModels.length}
+        recordCount={totalRecords}
+        onConfirm={handleDeleteConfirm}
       />
     </>
   )

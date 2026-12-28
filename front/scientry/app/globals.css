@@ -3,81 +3,97 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* Updated theme for research data management platform with dark sophisticated aesthetic */
+/* Lab Tape theme: epoxy-charcoal rail over bench-white ground; dark mode moves the ground to epoxy.
+   The eight --tape-* colours are the model key and nothing else uses them. */
 :root {
-  --background: oklch(0.98 0 0);
-  --foreground: oklch(0.15 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.15 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.15 0 0);
-  --primary: oklch(0.55 0.18 255);
-  --primary-foreground: oklch(0.98 0 0);
-  --secondary: oklch(0.92 0.01 255);
-  --secondary-foreground: oklch(0.15 0 0);
-  --muted: oklch(0.94 0 0);
-  --muted-foreground: oklch(0.5 0 0);
-  --accent: oklch(0.94 0.01 255);
-  --accent-foreground: oklch(0.15 0 0);
-  --destructive: oklch(0.52 0.22 25);
-  --destructive-foreground: oklch(0.98 0 0);
-  --border: oklch(0.88 0 0);
-  --input: oklch(0.88 0 0);
-  --ring: oklch(0.55 0.18 255);
-  --chart-1: oklch(0.55 0.18 255);
-  --chart-2: oklch(0.45 0.22 145);
-  --chart-3: oklch(0.65 0.15 200);
-  --chart-4: oklch(0.6 0.18 280);
-  --chart-5: oklch(0.5 0.2 320);
+  --background: #f4f5f3;
+  --foreground: #192021;
+  --card: #ffffff;
+  --card-foreground: #192021;
+  --popover: #ffffff;
+  --popover-foreground: #192021;
+  --primary: #1d2627;
+  --primary-foreground: #ffffff;
+  --secondary: #eceeea;
+  --secondary-foreground: #192021;
+  --muted: #eceeea;
+  --muted-foreground: #626c6a;
+  --accent: #eceeea;
+  --accent-foreground: #192021;
+  --destructive: #c8343f;
+  --destructive-foreground: #ffffff;
+  --success: #2e8b5f;
+  --warning: #a16a12;
+  --border: #dfe2dd;
+  --input: #ccd1cb;
+  --ring: #3d8fd1;
+  --tape-yellow: #f2c230;
+  --tape-orange: #ec8350;
+  --tape-pink: #e5677f;
+  --tape-violet: #9d7bd6;
+  --tape-blue: #4c9ad8;
+  --tape-teal: #2fb0ad;
+  --tape-green: #45ad7f;
+  --tape-white: #e9e7df;
+  --tape-ink: #192021;
+  --chart-1: var(--tape-blue);
+  --chart-2: var(--tape-green);
+  --chart-3: var(--tape-orange);
+  --chart-4: var(--tape-violet);
+  --chart-5: var(--tape-pink);
   --radius: 0.5rem;
-  --sidebar: oklch(0.96 0 0);
-  --sidebar-foreground: oklch(0.15 0 0);
-  --sidebar-primary: oklch(0.55 0.18 255);
-  --sidebar-primary-foreground: oklch(0.98 0 0);
-  --sidebar-accent: oklch(0.92 0.01 255);
-  --sidebar-accent-foreground: oklch(0.15 0 0);
-  --sidebar-border: oklch(0.88 0 0);
-  --sidebar-ring: oklch(0.55 0.18 255);
+  --sidebar: #1d2627;
+  --sidebar-foreground: #d7dedc;
+  --sidebar-primary: #ffffff;
+  --sidebar-primary-foreground: #1d2627;
+  --sidebar-accent: #33413f;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #2b3738;
+  --sidebar-ring: #4c9ad8;
+  --sidebar-muted: #8b9896;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .dark {
-  --background: oklch(0.12 0.01 255);
-  --foreground: oklch(0.95 0 0);
-  --card: oklch(0.16 0.01 255);
-  --card-foreground: oklch(0.95 0 0);
-  --popover: oklch(0.14 0.01 255);
-  --popover-foreground: oklch(0.95 0 0);
-  --primary: oklch(0.6 0.2 255);
-  --primary-foreground: oklch(0.98 0 0);
-  --secondary: oklch(0.22 0.02 255);
-  --secondary-foreground: oklch(0.95 0 0);
-  --muted: oklch(0.22 0.02 255);
-  --muted-foreground: oklch(0.6 0.01 255);
-  --accent: oklch(0.22 0.02 255);
-  --accent-foreground: oklch(0.95 0 0);
-  --destructive: oklch(0.6 0.2 25);
-  --destructive-foreground: oklch(0.98 0 0);
-  --border: oklch(0.25 0.02 255);
-  --input: oklch(0.25 0.02 255);
-  --ring: oklch(0.6 0.2 255);
-  --chart-1: oklch(0.6 0.2 255);
-  --chart-2: oklch(0.5 0.22 145);
-  --chart-3: oklch(0.65 0.15 200);
-  --chart-4: oklch(0.65 0.18 280);
-  --chart-5: oklch(0.55 0.2 320);
-  --sidebar: oklch(0.14 0.01 255);
-  --sidebar-foreground: oklch(0.95 0 0);
-  --sidebar-primary: oklch(0.6 0.2 255);
-  --sidebar-primary-foreground: oklch(0.98 0 0);
-  --sidebar-accent: oklch(0.2 0.02 255);
-  --sidebar-accent-foreground: oklch(0.95 0 0);
-  --sidebar-border: oklch(0.25 0.02 255);
-  --sidebar-ring: oklch(0.6 0.2 255);
+  --background: #151c1d;
+  --foreground: #e7ecea;
+  --card: #1b2425;
+  --card-foreground: #e7ecea;
+  --popover: #1b2425;
+  --popover-foreground: #e7ecea;
+  --primary: #e7ecea;
+  --primary-foreground: #141b1c;
+  --secondary: #222c2d;
+  --secondary-foreground: #e7ecea;
+  --muted: #222c2d;
+  --muted-foreground: #95a09e;
+  --accent: #26302f;
+  --accent-foreground: #e7ecea;
+  --destructive: #f0727b;
+  --destructive-foreground: #141b1c;
+  --success: #5cc48f;
+  --warning: #e8b45a;
+  --border: #2a3536;
+  --input: #36433f;
+  --ring: #4c9ad8;
+  --tape-white: #cfccc2;
+  --sidebar: #0f1516;
+  --sidebar-foreground: #d7dedc;
+  --sidebar-primary: #e7ecea;
+  --sidebar-primary-foreground: #0f1516;
+  --sidebar-accent: #26302f;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #1f2829;
+  --sidebar-ring: #4c9ad8;
+  --sidebar-muted: #7d8a88;
 }
 
 @theme inline {
-  --font-sans: var(--font-geist-sans), "Geist", "Geist Fallback", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), "Geist Mono", "Geist Mono Fallback", ui-monospace, monospace;
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-sidebar-muted: var(--sidebar-muted);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -147,4 +163,64 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* ---- Lab Tape signature: a strip of labelling tape with a torn right edge ---- */
+@layer components {
+  .tape {
+    --c: var(--tape-yellow);
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    height: 1.375rem;
+    padding: 0 0.95rem 0 0.5rem;
+    background: var(--c);
+    color: var(--tape-ink);
+    font-size: 0.75rem;
+    line-height: 1;
+    font-weight: 700;
+    font-stretch: 75%;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    -webkit-mask: conic-gradient(from -135deg at right, #0000, #000 1deg 89deg, #0000 90deg) 50% / 100% 6px;
+    mask: conic-gradient(from -135deg at right, #0000, #000 1deg 89deg, #0000 90deg) 50% / 100% 6px;
+  }
+  .tape-sm { height: 1.125rem; padding: 0 0.75rem 0 0.375rem; letter-spacing: 0.06em; }
+  .tape-lg { height: 1.875rem; padding: 0 1.25rem 0 0.625rem; font-size: 0.875rem; }
+  .tape-white { box-shadow: inset 0 0 0 1px var(--input); }
+  .tape-swatch {
+    --c: var(--tape-yellow);
+    width: 1.375rem;
+    height: 0.75rem;
+    flex: none;
+    background: var(--c);
+    -webkit-mask: conic-gradient(from -135deg at right, #0000, #000 1deg 89deg, #0000 90deg) 50% / 100% 4px;
+    mask: conic-gradient(from -135deg at right, #0000, #000 1deg 89deg, #0000 90deg) 50% / 100% 4px;
+  }
+  .tape-unroll {
+    animation: tape-unroll 0.7s var(--ease-out-expo) both;
+    animation-delay: calc(var(--i, 0) * 45ms);
+  }
+  .stack-grow {
+    transform-origin: left;
+    animation: stack-grow 0.8s var(--ease-out-expo) both;
+    animation-delay: calc(var(--i, 0) * 50ms);
+  }
+}
+
+@keyframes tape-unroll {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+@keyframes stack-grow {
+  from { transform: scaleX(0); }
+}
+@keyframes edge-draw {
+  to { stroke-dashoffset: 0; }
+}
+
+::selection {
+  background: color-mix(in oklab, var(--tape-yellow) 70%, transparent);
+  color: var(--tape-ink);
 }

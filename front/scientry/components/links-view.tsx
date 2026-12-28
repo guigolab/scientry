@@ -64,8 +64,8 @@ import { useRegisterShortcuts } from "@/components/keyboard-shortcuts-provider"
 const ARCHIVED_REASON = "This project is archived and read-only"
 const PAGE_SIZE_OPTIONS = [12, 24, 48]
 
-function fileUrl(hash: string): string {
-  return resolveUrl(`/api/files/${hash}/download`)
+function fileUrl(hash: string, inline = false): string {
+  return resolveUrl(`/api/files/${encodeURIComponent(hash)}/download${inline ? "?inline=true" : ""}`)
 }
 
 function isPdf(link: FileModelLink): boolean {
@@ -463,7 +463,7 @@ export function LinksView({ type }: LinksViewProps) {
             />
           ) : previewLink ? (
             <iframe
-              src={fileUrl(previewLink.hash)}
+              src={fileUrl(previewLink.hash, true)}
               title={previewLink.name}
               className="h-[70vh] w-full rounded-md border"
             />

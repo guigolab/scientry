@@ -84,16 +84,16 @@ export function ProjectSelect({ value, onValueChange, placeholder = "Select proj
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
-          variant="outline"
+          variant="ghost"
           role="combobox"
           aria-expanded={open}
-          className="w-[200px] justify-between"
+          className="h-auto w-full justify-between rounded-lg bg-sidebar-accent/60 px-3 py-2.5 text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
         >
-          <span className="truncate">{selectedProject?.project_id || placeholder}</span>
-          <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+          <span className="truncate font-semibold">{selectedProject?.name || selectedProject?.project_id || placeholder}</span>
+          <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-60" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[200px] p-0" align="start">
+      <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-[200px] p-0" align="start">
         <div className="flex flex-col">
           {/* Search Input */}
           <div className="flex items-center border-b px-3">

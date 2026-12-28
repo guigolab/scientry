@@ -63,6 +63,8 @@ export async function fetchProjects(
     limit?: number
     filter?: string
     archived?: boolean | string
+    /** Also return model_count / record_count per project (costs two aggregations: ask only where shown). */
+    counts?: boolean
   },
   userRole: string,
   userName: string,
@@ -73,18 +75,19 @@ export async function fetchProjects(
   if (params.limit !== undefined) queryParams.set("limit", String(params.limit))
   if (params.filter) queryParams.set("filter", params.filter)
   if (params.archived !== undefined) queryParams.set("archived", String(params.archived))
+  if (params.counts) queryParams.set("counts", "true")
 
   const endpoint =
     userRole === "admin"
       ? `/api/projects?${queryParams.toString()}`
-      : `/api/users/${userName}/projects?${queryParams.toString()}`
+      : `/api/users/${encodeURIComponent(userName)}/projects?${queryParams.toString()}`
 
   return apiFetch<ProjectsResponse>(endpoint, { method: "GET", cookies })
 }
 
 export async function validateProject(projectId: string): Promise<boolean> {
   try {
-    await apiFetch(`/api/projects/${projectId}/schema`, { method: "GET" })
+    await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/schema`, { method: "GET" })
     return true
   } catch {
     return false
@@ -104,7 +107,7 @@ export async function getProjectSchema(
   projectId: string,
   cookies?: string
 ): Promise<ProjectSchema & { models: ResearchModel[] }> {
-  return apiFetch(`/api/projects/${projectId}/schema`, { method: "GET", cookies })
+  return apiFetch(`/api/projects/${encodeURIComponent(projectId)}/schema`, { method: "GET", cookies })
 }
 
 export async function getProject(
@@ -117,26 +120,48 @@ export async function getProject(
   description?: string
   archived: boolean
 }> {
-  return apiFetch(`/api/projects/${projectId}`, { method: "GET", cookies })
+  return apiFetch(`/api/projects/${encodeURIComponent(projectId)}`, { method: "GET", cookies })
 }
 
 export async function archiveProject(projectId: string): Promise<{ message: string }> {
-  return apiFetch(`/api/projects/${projectId}/archive`, { method: "PATCH" })
+  return apiFetch(`/api/projects/${encodeURIComponent(projectId)}/archive`, { method: "PATCH" })
 }
 
 export async function unarchiveProject(projectId: string): Promise<{ message: string }> {
-  return apiFetch(`/api/projects/${projectId}/unarchive`, { method: "PATCH" })
+  return apiFetch(`/api/projects/${encodeURIComponent(projectId)}/unarchive`, { method: "PATCH" })
+}
+
+/** Only the description of a project can change (name and version are part of its id). */
+export async function updateProject(projectId: string, description: string): Promise<string> {
+  const data = await apiFetch<unknown>(`/api/projects/${encodeURIComponent(projectId)}`, {
+    method: "PUT",
+    body: JSON.stringify({ description }),
+  })
+  return extractMessage(data, "Project updated")
+}
+
+/** Admins only, archived projects only: removes the project, its models, records and files (audit history stays). */
+export async function deleteProject(projectId: string): Promise<string> {
+  const data = await apiFetch<unknown>(`/api/projects/${encodeURIComponent(projectId)}`, { method: "DELETE" })
+  return extractMessage(data, "Project deleted")
 }
 
 export async function lookupProject(projectId: string): Promise<Record<string, number>> {
-  return apiFetch(`/api/projects/${projectId}/lookup`, { method: "GET" })
+  return apiFetch(`/api/projects/${encodeURIComponent(projectId)}/lookup`, { method: "GET" })
+}
+
+/** Records, images, protocols and analysis files of every model in one request (replaces one lookup per model). */
+export async function lookupProjectDetail(
+  projectId: string
+): Promise<Record<string, { records: number; images: number; protocols: number; analysis: number }>> {
+  return apiFetch(`/api/projects/${encodeURIComponent(projectId)}/lookup?detail=true`, { method: "GET" })
 }
 
 export async function getModelStats(
   projectId: string,
   modelName: string
 ): Promise<{ records: number; protocols: number; images: number; analysis: number }> {
-  return apiFetch(`/api/projects/${projectId}/models/${modelName}/lookup`, { method: "GET" })
+  return apiFetch(`/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/lookup`, { method: "GET" })
 }
 
 /**
@@ -156,7 +181,7 @@ export async function globalLookup(): Promise<{
 }
 
 export async function createModel(projectId: string, model: ResearchModel): Promise<void> {
-  await apiFetch(`/api/projects/${projectId}/models`, {
+  await apiFetch(`/api/projects/${encodeURIComponent(projectId)}/models`, {
     method: "POST",
     body: JSON.stringify(model),
   })
@@ -168,7 +193,7 @@ export async function updateModel(
   model: ResearchModel,
   override: boolean
 ): Promise<string> {
-  const data = await apiFetch<unknown>(`/api/projects/${projectId}/models/${modelName}`, {
+  const data = await apiFetch<unknown>(`/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}`, {
     method: "PUT",
     // Explicit null clears the parent (an omitted key keeps it). Never send null on create: POST rejects it.
     body: JSON.stringify({ ...model, reference_model: model.reference_model ?? null, override }),
@@ -177,7 +202,7 @@ export async function updateModel(
 }
 
 export async function deleteModel(projectId: string, modelName: string): Promise<string> {
-  const data = await apiFetch<unknown>(`/api/projects/${projectId}/models/${modelName}`, {
+  const data = await apiFetch<unknown>(`/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}`, {
     method: "DELETE",
   })
   return extractMessage(data, "Model deleted successfully")
@@ -187,7 +212,7 @@ export async function getRelatedModelsRecordCount(
   projectId: string,
   modelName: string
 ): Promise<Record<string, number>> {
-  return apiFetch(`/api/projects/${projectId}/models/${modelName}/related_models_count`, {
+  return apiFetch(`/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/related_models_count`, {
     method: "GET",
   })
 }
@@ -203,7 +228,7 @@ export async function getRecordStats(
     }
   })
 
-  return apiFetch(`/api/records/stats/${field}?${queryParams.toString()}`, { method: "GET" })
+  return apiFetch(`/api/records/stats/${encodeURIComponent(field)}?${queryParams.toString()}`, { method: "GET" })
 }
 
 /**
@@ -226,7 +251,7 @@ export async function getModelFieldStats(
   })
 
   return apiFetch(
-    `/api/projects/${projectId}/models/${modelName}/stats/${field}?${queryParams.toString()}`,
+    `/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/stats/${encodeURIComponent(field)}?${queryParams.toString()}`,
     { method: "GET" }
   )
 }
@@ -295,7 +320,7 @@ export async function getProjectAuditLogs(
   params: Omit<AuditLogQueryParams, "projectId"> = {}
 ): Promise<AuditLogsResponse> {
   const queryParams = buildAuditLogQuery(params)
-  return apiFetch(`/api/projects/${projectId}/audit-logs?${queryParams.toString()}`, {
+  return apiFetch(`/api/projects/${encodeURIComponent(projectId)}/audit-logs?${queryParams.toString()}`, {
     method: "GET",
   })
 }
@@ -345,15 +370,28 @@ export async function createUser(user: User): Promise<string> {
 }
 
 export async function updateUser(userName: string, user: User): Promise<string> {
-  const data = await apiFetch<unknown>(`/api/users/${userName}`, {
+  const data = await apiFetch<unknown>(`/api/users/${encodeURIComponent(userName)}`, {
     method: "PUT",
     body: JSON.stringify(user),
   })
   return extractMessage(data, "User updated successfully")
 }
 
+/** Changes the signed-in user's own password (the current one is required). */
+export async function changePassword(
+  userName: string,
+  currentPassword: string,
+  newPassword: string
+): Promise<string> {
+  const data = await apiFetch<unknown>(`/api/users/${encodeURIComponent(userName)}/password`, {
+    method: "PUT",
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  })
+  return extractMessage(data, "Password changed")
+}
+
 export async function deleteUser(userName: string): Promise<string> {
-  const data = await apiFetch<unknown>(`/api/users/${userName}`, {
+  const data = await apiFetch<unknown>(`/api/users/${encodeURIComponent(userName)}`, {
     method: "DELETE",
   })
   return extractMessage(data, "User deleted successfully")
@@ -382,7 +420,7 @@ export async function getRecords(
   })
 
   return apiFetch(
-    `/api/projects/${projectId}/models/${modelName}/records?${queryParams.toString()}`,
+    `/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/records?${queryParams.toString()}`,
     { method: "GET" }
   )
 }
@@ -393,7 +431,7 @@ export async function createRecord(
   recordData: Record<string, any>
 ): Promise<string> {
   const data = await apiFetch<unknown>(
-    `/api/projects/${projectId}/models/${modelName}/records`,
+    `/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/records`,
     {
       method: "POST",
       body: JSON.stringify(recordData),
@@ -409,7 +447,7 @@ export async function updateRecord(
   recordData: Record<string, any>
 ): Promise<string> {
   const data = await apiFetch<unknown>(
-    `/api/projects/${projectId}/models/${modelName}/records/${recordId}`,
+    `/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/records/${encodeURIComponent(recordId)}`,
     {
       method: "PUT",
       body: JSON.stringify(recordData),
@@ -424,7 +462,7 @@ export async function deleteRecord(
   recordId: string
 ): Promise<string> {
   const data = await apiFetch<unknown>(
-    `/api/projects/${projectId}/models/${modelName}/records/${recordId}`,
+    `/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/records/${encodeURIComponent(recordId)}`,
     { method: "DELETE" }
   )
   return extractMessage(data, "Record deleted successfully")
@@ -448,7 +486,7 @@ export async function getRelatedRecords(
   if (params.limit !== undefined) queryParams.set("limit", String(params.limit))
 
   return apiFetch(
-    `/api/projects/${projectId}/models/${modelName}/records/${encodeURIComponent(recordId)}/related_records?${queryParams.toString()}`,
+    `/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/records/${encodeURIComponent(recordId)}/related_records?${queryParams.toString()}`,
     { method: "GET" }
   )
 }
@@ -456,8 +494,21 @@ export async function getRelatedRecords(
 /** Bulk delete-all for a model's records. Behind a typed (Level 3) confirmation in the UI. */
 export async function deleteRecords(projectId: string, modelName: string): Promise<string> {
   const data = await apiFetch<unknown>(
-    `/api/projects/${projectId}/models/${modelName}/records`,
+    `/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/records`,
     { method: "DELETE" }
+  )
+  return extractMessage(data, "Records deleted successfully")
+}
+
+/** Deletes only the chosen records (and their child records); `deleteRecords` above deletes every record. */
+export async function deleteSelectedRecords(
+  projectId: string,
+  modelName: string,
+  itemIds: string[]
+): Promise<string> {
+  const data = await apiFetch<unknown>(
+    `/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/records`,
+    { method: "DELETE", body: JSON.stringify({ item_ids: itemIds }) }
   )
   return extractMessage(data, "Records deleted successfully")
 }
@@ -499,7 +550,7 @@ export function uploadRecordsTsv(
     const xhr = new XMLHttpRequest()
     xhr.open(
       "POST",
-      resolveUrl(`/api/projects/${projectId}/models/${modelName}/records/upload`),
+      resolveUrl(`/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/records/upload`),
       true
     )
     xhr.withCredentials = true
@@ -572,7 +623,7 @@ export async function downloadRecordsTsv(
   }
 
   const response = await fetch(
-    resolveUrl(`/api/projects/${projectId}/models/${modelName}/records?${queryParams.toString()}`),
+    resolveUrl(`/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/records?${queryParams.toString()}`),
     { method: "GET", credentials: "include" }
   )
 
@@ -597,6 +648,26 @@ export async function downloadRecordsTsv(
   const link = document.createElement("a")
   link.href = href
   link.download = `${modelName}_report.tsv`
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(href)
+}
+
+/** Downloads only the chosen records as TSV (`POST .../records/export`: a long id list does not fit in a URL). */
+export async function downloadSelectedRecordsTsv(
+  projectId: string,
+  modelName: string,
+  itemIds: string[]
+): Promise<void> {
+  const tsv = await apiFetch<string>(
+    `/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/records/export`,
+    { method: "POST", body: JSON.stringify({ item_ids: itemIds, format: "tsv" }) }
+  )
+  const href = URL.createObjectURL(new Blob([tsv], { type: "text/tab-separated-values" }))
+  const link = document.createElement("a")
+  link.href = href
+  link.download = `${modelName}_selected.tsv`
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
@@ -645,7 +716,7 @@ export async function getModelLinks(
   })
 
   return apiFetch(
-    `/api/projects/${projectId}/models/${modelName}/links?${queryParams.toString()}`,
+    `/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/links?${queryParams.toString()}`,
     { method: "GET" }
   )
 }
@@ -682,7 +753,7 @@ export function uploadLinks(
     })
 
     const xhr = new XMLHttpRequest()
-    xhr.open("POST", resolveUrl(`/api/projects/${projectId}/models/${modelName}/links`), true)
+    xhr.open("POST", resolveUrl(`/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/links`), true)
     xhr.withCredentials = true
     xhr.timeout = LINK_UPLOAD_TIMEOUT_MS
 
@@ -735,7 +806,7 @@ export async function deleteLink(
   name: string
 ): Promise<string> {
   const data = await apiFetch<unknown>(
-    `/api/projects/${projectId}/models/${modelName}/links/${type}/${encodeURIComponent(name)}`,
+    `/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/links/${encodeURIComponent(type)}/${encodeURIComponent(name)}`,
     { method: "DELETE" }
   )
   return extractMessage(data, `${name} deleted`)
@@ -778,7 +849,7 @@ async function downloadBlob(path: string, filename: string): Promise<void> {
  * `{link.name}.{link.extension}`.
  */
 export async function downloadFile(hash: string, filename: string): Promise<void> {
-  await downloadBlob(`/api/files/${hash}/download`, filename)
+  await downloadBlob(`/api/files/${encodeURIComponent(hash)}/download`, filename)
 }
 
 /**
@@ -792,7 +863,7 @@ export async function downloadLinksZip(
   type: LinkType
 ): Promise<void> {
   await downloadBlob(
-    `/api/projects/${projectId}/models/${modelName}/files/${type}/download`,
+    `/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/files/${encodeURIComponent(type)}/download`,
     `${projectId}_${modelName}_${type}_files.zip`
   )
 }

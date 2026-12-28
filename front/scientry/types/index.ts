@@ -60,6 +60,9 @@ export interface ProjectSchema {
   archived?: boolean
   created?: { $date: number | string } | string
   created_by?: string
+  /** Only present when the list was requested with `counts: true`. */
+  model_count?: number
+  record_count?: number
 }
 
 export interface ResearchRecord {

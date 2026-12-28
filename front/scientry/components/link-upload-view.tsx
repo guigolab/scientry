@@ -243,15 +243,24 @@ export function LinkUploadView({ type }: LinkUploadViewProps) {
           </div>
         ) : (
           <div className="space-y-6">
+            {isArchived && (
+              <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
+                {ARCHIVED_REASON}: nothing can be uploaded until the project is unarchived.
+              </p>
+            )}
             <div
               onDragOver={(e) => {
                 e.preventDefault()
-                setIsDragging(true)
+                if (!isArchived) setIsDragging(true)
               }}
               onDragLeave={() => setIsDragging(false)}
-              onDrop={handleDrop}
+              onDrop={(e) => {
+                if (isArchived) e.preventDefault()
+                else handleDrop(e)
+              }}
               className={cn(
                 "flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-10 text-center transition-colors",
+                isArchived && "pointer-events-none opacity-50",
                 isDragging ? "border-primary bg-primary/5" : "hover:bg-muted/50"
               )}
             >
@@ -265,6 +274,7 @@ export function LinkUploadView({ type }: LinkUploadViewProps) {
                 variant="outline"
                 size="sm"
                 className="mt-2"
+                disabled={isArchived}
                 onClick={() => fileInputRef.current?.click()}
               >
                 Choose files

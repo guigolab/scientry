@@ -182,7 +182,7 @@ export function AuditLogsWidgetSkeleton() {
   return <WidgetCardSkeleton title="Recent Audit Logs" icon={<History className="size-5 text-yellow-700 dark:text-yellow-400" />} />
 }
 
-/** Admin/PM "Users" widget. Shares `dashboardUsersKey` with `UsersStatCard`. */
+/** Admin/PM "Users" widget. Fetched via `dashboardUsersKey`. */
 export function UsersWidget() {
   const { data: usersResponse } = useSWR(dashboardUsersKey(), dashboardUsersFetcher, { suspense: true })
   const users = usersResponse.data

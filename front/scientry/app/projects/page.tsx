@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Search, ChevronLeft, ChevronRight } from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
 import { usePermissions } from "@/hooks/use-permissions"
-import { fetchProjects, lookupProject, type ProjectSchema } from "@/lib/api"
+import { fetchProjects, type ProjectSchema } from "@/lib/api"
 import { notify } from "@/lib/notify"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { EmptyState } from "@/components/empty-state"
@@ -72,6 +72,7 @@ export default function ProjectsPage() {
           limit: LIMIT,
           filter: searchFilter || undefined,
           archived,
+          counts: true,
         },
         user.role,
         user.name
@@ -81,28 +82,12 @@ export default function ProjectsPage() {
       setProjects(response.data)
       setTotal(response.total)
 
-      // Per-page lookup for real model/record totals (bounded by LIMIT)
+      // The list already carries each project's model and record totals (`counts: true`).
       const counts: Record<string, { models: number; records: number }> = {}
-      let lookupFailed = false
-      await Promise.all(
-        response.data.map(async (project) => {
-          try {
-            const lookup = await lookupProject(project.project_id)
-            counts[project.project_id] = {
-              models: Object.keys(lookup).length,
-              records: Object.values(lookup).reduce((sum, n) => sum + n, 0),
-            }
-          } catch {
-            counts[project.project_id] = { models: 0, records: 0 }
-            lookupFailed = true
-          }
-        })
-      )
-      if (requestId !== requestIdRef.current) return
-      setProjectCounts(counts)
-      if (lookupFailed) {
-        notify.error(new Error("Some project record counts could not be loaded"))
+      for (const project of response.data) {
+        counts[project.project_id] = { models: project.model_count ?? 0, records: project.record_count ?? 0 }
       }
+      setProjectCounts(counts)
     } catch (error) {
       if (requestId === requestIdRef.current) notify.error(error)
     } finally {

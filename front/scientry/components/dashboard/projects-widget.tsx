@@ -3,12 +3,13 @@
 import Link from "next/link"
 import useSWR from "swr"
 import { useRouter } from "next/navigation"
-import { Database, FolderOpen } from "lucide-react"
+import { ChevronRight } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { EmptyState } from "@/components/empty-state"
-import { CardGridSkeleton } from "@/components/skeletons/layout-skeletons"
+import { Panel } from "@/components/panel"
+import { tapeVar } from "@/components/tape"
+import { TAPES } from "@/lib/tape"
 import {
   dashboardProjectsFetcher,
   dashboardProjectsKey,
@@ -16,20 +17,42 @@ import {
   projectLookupKey,
 } from "@/lib/swr-config"
 
-/** Model count from the per-project lookup (the project list payload carries no model data). */
-function ProjectModelCount({ projectId }: { projectId: string }) {
+/**
+ * Records per model as one bar of tape colours (the project list payload carries no model data, so
+ * this reads the per-project lookup; its keys come back in model creation order, like the schema).
+ */
+function ModelStack({ projectId }: { projectId: string }) {
   const { data } = useSWR(projectLookupKey(projectId), projectLookupFetcher)
-  if (!data) return <span className="inline-block h-3 w-14 animate-pulse rounded bg-muted" aria-hidden />
-  const count = Object.keys(data).length
+  if (!data) return <span className="block h-3.5 w-full animate-pulse rounded bg-muted" aria-hidden />
+  const entries = Object.entries(data)
+  const total = entries.reduce((sum, [, n]) => sum + n, 0)
+  if (!entries.length) return <span className="text-xs text-muted-foreground">No models yet</span>
   return (
-    <span>
-      {count} {count === 1 ? "model" : "models"}
-    </span>
+    <div className="flex flex-col gap-1.5">
+      <div
+        role="img"
+        aria-label={`${entries.length} models, ${total.toLocaleString()} records`}
+        className="flex h-3.5 w-full gap-0.5 overflow-hidden rounded-[3px]"
+      >
+        {entries.map(([name, n], i) => (
+          <i
+            key={name}
+            title={`${name}: ${n.toLocaleString()}`}
+            className="stack-grow min-w-1 bg-[var(--c)]"
+            style={{ ...tapeVar(TAPES[i % TAPES.length]), flex: Math.max(total ? n / total : 1, 0.02), ["--i" as string]: i }}
+          />
+        ))}
+      </div>
+      <span className="text-xs text-muted-foreground">
+        {entries.length} model{entries.length === 1 ? "" : "s"} ·{" "}
+        <span className="font-mono text-foreground">{total.toLocaleString()}</span> records
+      </span>
+    </div>
   )
 }
 
 /**
- * "My Projects" grid — role-scoped first page of projects. Shares its SWR key with
+ * "Your projects" — role-scoped first page of projects. Shares its SWR key with
  * `RecentActivityWidget` (researcher sidebar widget) so both reuse a single request. Streams in
  * its own `<Suspense>` boundary in `app/page.tsx`.
  */
@@ -51,97 +74,72 @@ export function ProjectsWidget({
   const projects = projectsResponse.data
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <FolderOpen className="size-6 text-primary" />
-            <CardTitle>My Projects</CardTitle>
-          </div>
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/projects">View all</Link>
-          </Button>
-        </div>
-      </CardHeader>
-      <CardContent>
-        {projects.length > 0 ? (
-          <div className="grid gap-4 md:grid-cols-2">
-            {projects.map((project) => (
-              <div
-                key={project.project_id}
-                className="group relative rounded-xl border border-border bg-muted/50 p-5 transition-colors hover:border-primary has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-ring"
+    <Panel
+      title="Your projects"
+      hint="bars show records per model"
+      actions={
+        <Button asChild variant="ghost" size="sm">
+          <Link href="/projects">View all</Link>
+        </Button>
+      }
+    >
+      {projects.length > 0 ? (
+        <ul>
+          {projects.map((project) => (
+            <li key={project.project_id} className="border-b border-border last:border-0">
+              <Link
+                href={`/projects/${encodeURIComponent(project.project_id)}`}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2 px-4 py-3.5 outline-none transition-colors hover:bg-muted/60 focus-visible:bg-muted/60 sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_auto]"
               >
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-primary/10">
-                      <FolderOpen className="size-6 text-primary" />
-                    </div>
-                    <div>
-                      <h3 className="font-semibold transition-colors group-hover:text-primary">
-                        <Link
-                          href={`/projects/${encodeURIComponent(project.project_id)}`}
-                          className="outline-none after:absolute after:inset-0"
-                        >
-                          {project.name}
-                        </Link>
-                      </h3>
-                      <p className="text-sm text-muted-foreground">v{project.version}</p>
-                    </div>
-                  </div>
-                  <Badge variant={project.archived ? "secondary" : "default"} className="text-xs">
-                    {project.archived ? "Archived" : "Active"}
-                  </Badge>
-                </div>
-                {project.description && (
-                  <p className="mb-4 mt-3 min-h-[3.25rem] text-sm text-muted-foreground line-clamp-2">
-                    {project.description}
-                  </p>
-                )}
-                <div className="flex items-center gap-4 text-xs text-muted-foreground">
-                  <div className="flex items-center gap-1">
-                    <Database className="size-3" />
-                    <ProjectModelCount projectId={project.project_id} />
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : canCreateProject ? (
-          <EmptyState
-            variant="no-data"
-            title="No projects yet"
-            description="Get started by creating your first project."
-            primaryAction={{
-              label: "Create project",
-              onClick: () => router.push("/projects/new"),
-            }}
-            className="border-0 bg-transparent py-8"
-          />
-        ) : (
-          <EmptyState
-            variant="no-permission"
-            title="No projects yet"
-            description="Contact an administrator to get access to projects."
-            className="border-0 bg-transparent py-8"
-          />
-        )}
-      </CardContent>
-    </Card>
+                <span className="min-w-0">
+                  <span className="flex items-center gap-2 font-semibold">
+                    <span className="truncate">{project.name}</span>
+                    <Badge variant="outline" className="font-mono">{/^v/i.test(project.version) ? "" : "v"}{project.version}</Badge>
+                    {project.archived && <Badge variant="secondary">Archived</Badge>}
+                  </span>
+                  <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                    {project.description || "No description"}
+                  </span>
+                </span>
+                <span className="col-span-2 row-start-2 sm:col-span-1 sm:row-start-auto">
+                  <ModelStack projectId={project.project_id} />
+                </span>
+                <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : canCreateProject ? (
+        <EmptyState
+          variant="no-data"
+          title="No projects yet"
+          description="Get started by creating your first project."
+          primaryAction={{
+            label: "Create project",
+            onClick: () => router.push("/projects/new"),
+          }}
+          className="border-0 bg-transparent py-8"
+        />
+      ) : (
+        <EmptyState
+          variant="no-permission"
+          title="No projects yet"
+          description="Contact an administrator to get access to projects."
+          className="border-0 bg-transparent py-8"
+        />
+      )}
+    </Panel>
   )
 }
 
 export function ProjectsWidgetSkeleton() {
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center gap-3">
-          <FolderOpen className="size-6 text-primary" />
-          <CardTitle>My Projects</CardTitle>
-        </div>
-      </CardHeader>
-      <CardContent>
-        <CardGridSkeleton count={4} className="md:grid-cols-2" />
-      </CardContent>
-    </Card>
+    <Panel title="Your projects">
+      <div className="flex flex-col gap-3 p-4">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="h-12 animate-pulse rounded-md bg-muted" />
+        ))}
+      </div>
+    </Panel>
   )
 }

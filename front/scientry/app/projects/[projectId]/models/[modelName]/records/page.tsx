@@ -60,6 +60,8 @@ import {
   getRelatedRecords,
   deleteRecord,
   deleteRecords,
+  deleteSelectedRecords,
+  downloadSelectedRecordsTsv,
   getModelFieldStats,
   type ResearchRecord
 } from "@/lib/api"
@@ -86,6 +88,8 @@ import { RecordFormSheet } from "@/components/record-form-sheet"
 import { ReferenceRecordSelect } from "@/components/reference-record-select"
 import { RecordDeleteModal } from "@/components/modals/record-delete-modal"
 import { BulkDeleteRecordsModal } from "@/components/modals/bulk-delete-records-modal"
+import { toMultiValues } from "@/lib/multi-value"
+import { SelectedDeleteModal } from "@/components/modals/selected-delete-modal"
 import { TsvExportModal } from "@/components/modals/tsv-export-modal"
 import type { AdHocChart } from "@/components/modals/chart-creation-modal"
 import { ChartCard } from "@/components/charts/chart-card"
@@ -242,6 +246,9 @@ export default function RecordsPage() {
 
   // Bulk delete-all confirmation
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
+  // Row checkboxes: the chosen item_ids of the page being shown (cleared whenever the rows reload).
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [selectedDeleteOpen, setSelectedDeleteOpen] = useState(false)
 
   useEffect(() => {
     if (schemaError) {
@@ -311,14 +318,8 @@ export default function RecordsPage() {
       ...filtersToApiParams(activeFilters),
     }
 
-    if (debouncedGlobalSearch && currentModel) {
-      // Match Vue keyword search: apply contains across text fields. Use icontains (D-22).
-      currentModel.fields.forEach((field) => {
-        if (field.type === "text") {
-          params[`${field.key}__icontains`] = debouncedGlobalSearch
-        }
-      })
-    }
+    // The server matches the keyword against the record id and the text fields (any of them).
+    if (debouncedGlobalSearch) params.q = debouncedGlobalSearch
 
     return params
   }, [activeFilters, debouncedGlobalSearch, currentModel])
@@ -346,6 +347,7 @@ export default function RecordsPage() {
       const data = await getRecords(projectId, modelName, params)
       if (fetchId !== fetchIdRef.current) return
       setRecords(data.data || [])
+      setSelectedIds(new Set())
       setTotalRecords(data.total || 0)
     } catch (error) {
       if (fetchId !== fetchIdRef.current) return
@@ -773,6 +775,27 @@ export default function RecordsPage() {
     refreshAfterMutation()
   }
 
+  const toggleSelected = (itemId: string) =>
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(itemId)) next.add(itemId)
+      return next
+    })
+  const allSelected = records.length > 0 && selectedIds.size === records.length
+
+  const handleConfirmSelectedDelete = async () => {
+    notify.success(await deleteSelectedRecords(projectId, modelName, [...selectedIds]))
+    refreshAfterMutation()
+  }
+
+  const handleExportSelected = async () => {
+    try {
+      await downloadSelectedRecordsTsv(projectId, modelName, [...selectedIds])
+    } catch (error) {
+      notify.error(error)
+    }
+  }
+
   // --- Bulk delete-all (Level 3) ---
   const handleConfirmBulkDelete = async () => {
     const message = await deleteRecords(projectId, modelName)
@@ -839,6 +862,21 @@ export default function RecordsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {selectedIds.size > 0 && (
+            <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-2 py-1 text-sm">
+              <span>{selectedIds.size} selected</span>
+              <Button variant="outline" size="sm" onClick={() => void handleExportSelected()}>
+                <Download className="size-4" />
+                Export
+              </Button>
+              <Gated allowed={canEditData} disabledReason={isArchived ? ARCHIVED_REASON : null}>
+                <Button variant="destructive" size="sm" onClick={() => setSelectedDeleteOpen(true)}>
+                  <Trash2 className="size-4" />
+                  Delete
+                </Button>
+              </Gated>
+            </div>
+          )}
           <Gated
             allowed={canEditData}
             disabledReason={isArchived ? ARCHIVED_REASON : null}
@@ -1307,7 +1345,18 @@ export default function RecordsPage() {
                       </TableHead>
                       
                       {/* Actions Column */}
-                      <TableHead className={cn(headerCellClassName(false, false), "text-right")}>Actions</TableHead>
+                      <TableHead className={cn(headerCellClassName(false, false), "text-right")}>
+                        <div className="flex items-center justify-end gap-2">
+                          <Checkbox
+                            checked={allSelected}
+                            onCheckedChange={(checked) =>
+                              setSelectedIds(checked ? new Set(records.map((r) => r.item_id)) : new Set())
+                            }
+                            aria-label="Select all records on this page"
+                          />
+                          Actions
+                        </div>
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -1343,7 +1392,8 @@ export default function RecordsPage() {
                                   size="sm"
                                   className="h-auto p-0 text-blue-600"
                                   onClick={() => {
-                                    router.push(`/projects/${seg(projectId)}/models/${encodeURIComponent(refModel?.name ?? "")}/records`)
+                                    // the keyword search matches the record id, so this lands on the parent record itself
+                                    router.push(`/projects/${seg(projectId)}/models/${encodeURIComponent(refModel?.name ?? "")}/records?q=${encodeURIComponent(record.reference_id ?? "")}`)
                                   }}
                                 >
                                   <LinkIcon className="size-3 mr-1" />
@@ -1361,9 +1411,11 @@ export default function RecordsPage() {
                         {/* Remaining (non-id) field cells */}
                         {scrollableFields.map((field) => (
                           <TableCell key={field.key}>
-                            {Array.isArray(record[field.key]) 
-                              ? record[field.key].join(", ") 
-                              : record[field.key]?.toString() || "-"}
+                            {field.type === "select" && field.multi
+                              ? toMultiValues(record[field.key]).join(", ") || "-"
+                              : Array.isArray(record[field.key])
+                                ? record[field.key].join(", ")
+                                : record[field.key]?.toString() || "-"}
                           </TableCell>
                         ))}
                         
@@ -1375,6 +1427,12 @@ export default function RecordsPage() {
                         {/* Actions Cell */}
                         <TableCell className="text-right">
                           <div className="flex items-center justify-end gap-1">
+                            <Checkbox
+                              checked={selectedIds.has(record.item_id)}
+                              onCheckedChange={() => toggleSelected(record.item_id)}
+                              aria-label={`Select ${record.item_id}`}
+                              className="mr-1"
+                            />
                             <Button
                               variant="ghost"
                               size="sm"
@@ -1516,9 +1574,11 @@ export default function RecordsPage() {
                 <div key={field.key}>
                   <Label className="text-sm font-semibold">{field.key}</Label>
                   <p className="text-sm mt-1">
-                    {Array.isArray(selectedRecord[field.key])
-                      ? selectedRecord[field.key].join(", ")
-                      : selectedRecord[field.key]?.toString() || "-"}
+                    {field.type === "select" && field.multi
+                      ? toMultiValues(selectedRecord[field.key]).join(", ") || "-"
+                      : Array.isArray(selectedRecord[field.key])
+                        ? selectedRecord[field.key].join(", ")
+                        : selectedRecord[field.key]?.toString() || "-"}
                   </p>
                 </div>
               ))}
@@ -1601,6 +1661,14 @@ export default function RecordsPage() {
       )}
 
       {/* Bulk Delete-All Confirmation (Level 3) */}
+      <SelectedDeleteModal
+        open={selectedDeleteOpen}
+        onOpenChange={setSelectedDeleteOpen}
+        modelName={modelName}
+        count={selectedIds.size}
+        childModelNames={childModels.map((m) => m.name)}
+        onConfirm={handleConfirmSelectedDelete}
+      />
       <BulkDeleteRecordsModal
         open={bulkDeleteOpen}
         onOpenChange={setBulkDeleteOpen}
@@ -1608,6 +1676,7 @@ export default function RecordsPage() {
         projectName={project?.name}
         modelName={modelName}
         recordCount={totalUnfiltered}
+        childModelNames={childModels.map((m) => m.name)}
         onConfirm={handleConfirmBulkDelete}
       />
 

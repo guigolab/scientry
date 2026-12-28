@@ -172,7 +172,11 @@ function NewProjectPageContent() {
     const currentModels = projectFormRef.current.models || []
 
     if (currentIndex !== null && currentIndex >= 0) {
-      const updatedModels = [...currentModels]
+      const oldName = currentModels[currentIndex]?.name
+      // children of a renamed model follow its new name (otherwise submit fails: unknown parent)
+      const updatedModels = currentModels.map((m) =>
+        oldName && oldName !== model.name && m.reference_model === oldName ? { ...m, reference_model: model.name } : m
+      )
       updatedModels[currentIndex] = model
       setProjectForm((prev) => ({ ...prev, models: updatedModels }))
       setEditingModelIndex(null)
@@ -205,7 +209,11 @@ function NewProjectPageContent() {
   }, [openModelForm, handleSaveModel])
 
   const handleDeleteModel = (index: number) => {
-    const updatedModels = (projectForm.models || []).filter((_, i) => i !== index)
+    const removed = projectForm.models?.[index]?.name
+    // children of a deleted model become top-level models, as the old client did
+    const updatedModels = (projectForm.models || [])
+      .filter((_, i) => i !== index)
+      .map((m) => (m.reference_model === removed ? { ...m, reference_model: undefined } : m))
     setProjectForm((prev) => ({ ...prev, models: updatedModels }))
     setDeleteModelIndex(null)
   }

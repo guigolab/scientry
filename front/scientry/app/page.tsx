@@ -8,7 +8,7 @@ import { CreateProjectDialog } from "@/components/create-project-dialog"
 import { usePermissions } from "@/hooks/use-permissions"
 import { formatRoleLabel } from "@/lib/permissions"
 import { WidgetErrorBoundary } from "@/components/dashboard/widget-error-boundary"
-import { StatCards, StatCardSkeleton, UsersStatCard } from "@/components/dashboard/stat-cards"
+import { StatsLine, StatsLineSkeleton } from "@/components/dashboard/stat-cards"
 import { ProjectsWidget, ProjectsWidgetSkeleton } from "@/components/dashboard/projects-widget"
 import {
   AuditLogsWidget,
@@ -51,32 +51,19 @@ export default function DashboardPage() {
       />
 
       <div className="flex flex-col gap-6 p-4 lg:p-6">
-          {/* Quick Stats */}
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <div>
+            <h2 className="text-[1.625rem] font-extrabold leading-tight tracking-tight">
+              Hello, {user.name}
+            </h2>
             <WidgetErrorBoundary label="stats">
-              <Suspense
-                fallback={
-                  <>
-                    <StatCardSkeleton />
-                    <StatCardSkeleton />
-                    <StatCardSkeleton />
-                  </>
-                }
-              >
-                <StatCards />
+              <Suspense fallback={<StatsLineSkeleton />}>
+                <StatsLine />
               </Suspense>
             </WidgetErrorBoundary>
-            {isAdmin && (
-              <WidgetErrorBoundary label="user count">
-                <Suspense fallback={<StatCardSkeleton />}>
-                  <UsersStatCard />
-                </Suspense>
-              </WidgetErrorBoundary>
-            )}
           </div>
 
           {/* Main Content Grid */}
-          <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
             {/* Projects Section */}
             <div className="min-w-0">
               <WidgetErrorBoundary label="your projects">

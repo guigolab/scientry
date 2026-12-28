@@ -42,7 +42,13 @@ const multi = {
   id_format: ["sample_id"],
 }
 
-await must("POST", "/auth/login", { name: adminUser, password: adminPassword })
+// the server answers before its first-admin bootstrap has finished: retry the login for a while
+for (let attempt = 0; ; attempt++) {
+  const r = await call("POST", "/auth/login", { name: adminUser, password: adminPassword })
+  if (r.ok) break
+  if (attempt >= 30) throw new Error(`login failed after ${attempt} tries: ${r.status} ${r.text}`)
+  await new Promise((resolve) => setTimeout(resolve, 2000))
+}
 // 400/409 = already seeded (create_project returns an error when the id exists)
 await must("POST", "/projects", project("e2e_main", [sample, multi]), [400, 409])
 await must("POST", "/projects", project("e2e_other", [sample]), [400, 409])

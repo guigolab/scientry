@@ -17,9 +17,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Checkbox } from "@/components/ui/checkbox"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Plus, Trash2, Info, AlertTriangle, Loader2, Shield, Monitor } from "lucide-react"
 import type { ResearchModel, ResearchFilter } from "@/types"
 import { getRelatedModelsRecordCount } from "@/lib/api"
+import { distinctColumnValues } from "@/lib/tsv-utils"
+import { notify } from "@/lib/notify"
 import { useModelFormStore } from "@/stores/model-form-store"
 import { useBreakpoints } from "@/hooks/use-breakpoints"
 import { EmptyState } from "@/components/empty-state"
@@ -37,6 +49,13 @@ const initAttribute: ResearchFilter = {
   choices: [],
   key: "",
   required: false,
+}
+
+const TYPE_HELP: Record<ResearchFilter["type"], string> = {
+  text: "Free text. Optionally checked against a regular expression.",
+  number: "Whole or decimal numbers; they can be filtered by range and charted.",
+  date: "A calendar date. Imported values must be YYYY-MM-DD.",
+  select: "Pick from a fixed list of options (one or several). Options cannot contain commas.",
 }
 
 const initModel: ResearchModel = {
@@ -63,6 +82,7 @@ export function ModelFormSidebar() {
 
   const [formData, setFormData] = useState<ResearchModel>(model || { ...initModel })
   const [submitting, setSubmitting] = useState(false)
+  const [discardOpen, setDiscardOpen] = useState(false)
   const [relatedCounts, setRelatedCounts] = useState<Record<string, number>>({})
   const [relatedLoading, setRelatedLoading] = useState(false)
 
@@ -104,6 +124,13 @@ export function ModelFormSidebar() {
       cancelled = true
     }
   }, [showOverrideBanner, projectId, model?.name])
+
+  // Closing with unsaved changes asks first (a model takes minutes to define; one stray click should not lose it).
+  const isDirty = useMemo(
+    () => JSON.stringify(formData) !== JSON.stringify(model ? { ...model } : { ...initModel }),
+    [formData, model]
+  )
+  const requestClose = () => (isDirty ? setDiscardOpen(true) : close())
 
   const errors = useMemo(
     () => validateModel(formData, existingModels, model?.name),
@@ -214,6 +241,29 @@ export function ModelFormSidebar() {
     reader.readAsText(file)
   }
 
+  /** Fills a select attribute's options with the distinct values of the TSV column named like the attribute. */
+  const handleOptionsFromTsv = (index: number, file: File | undefined) => {
+    const attr = formData.fields[index]
+    if (!file || !attr) return
+    const reader = new FileReader()
+    reader.onload = (e) => {
+      const column = (attr.tsvKey || attr.key).trim()
+      // shortcut: only the first 8 MB are scanned, which is plenty for the distinct values of a categorical column
+      const found = distinctColumnValues(String(e.target?.result ?? ""), column, Boolean(attr.multi))
+      if (found.missing) notify.error(new Error(`The file has no column named "${column}": rename the attribute like the column first`))
+      else if (found.tooMany) notify.error(new Error(`"${column}" has more than 200 distinct values: it looks like free text, not a list of options`))
+      else if (found.values.length === 0) notify.error(new Error(`"${column}" has no values to use as options`))
+      else {
+        handleAttributeChange(index, { choices: found.values })
+        notify.success(
+          `${found.values.length} option${found.values.length !== 1 ? "s" : ""} read from "${column}"` +
+            (found.withComma ? ` (${found.withComma} cells with a comma were skipped: tick "Allow multiple selections" if they hold several values)` : "")
+        )
+      }
+    }
+    reader.readAsText(file.slice(0, 8 * 1024 * 1024))
+  }
+
   const toggleIdFormat = (key: string) => {
     if (isControlledMode) return
     setFormData((prev) => {
@@ -242,7 +292,7 @@ export function ModelFormSidebar() {
   }
 
   return (
-    <Sheet open={isOpen} onOpenChange={(open) => !open && !submitting && close()}>
+    <Sheet open={isOpen} onOpenChange={(open) => !open && !submitting && requestClose()}>
       <SheetContent side="right" className="w-full sm:max-w-[800px] overflow-y-auto">
         <SheetHeader>
           <SheetTitle>{model ? `Edit: ${model.name}` : "Create New Model"}</SheetTitle>
@@ -503,6 +553,7 @@ export function ModelFormSidebar() {
                               <SelectItem value="select">Select</SelectItem>
                             </SelectContent>
                           </Select>
+                          <p className="text-xs text-muted-foreground">{TYPE_HELP[attr.type]}</p>
                         </div>
 
                         <div className="space-y-2 flex items-end">
@@ -553,7 +604,25 @@ export function ModelFormSidebar() {
                               Allow multiple selections
                             </Label>
                           </div>
-                          <Label>Options (one per line)</Label>
+                          <div className="flex items-center justify-between gap-2">
+                            <Label>Options (one per line)</Label>
+                            {!isControlledMode && (
+                              <Button type="button" variant="outline" size="sm" asChild>
+                                <label className="cursor-pointer">
+                                  Fill from a TSV column
+                                  <input
+                                    type="file"
+                                    accept=".tsv,.txt"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      handleOptionsFromTsv(index, e.target.files?.[0])
+                                      e.target.value = ""
+                                    }}
+                                  />
+                                </label>
+                              </Button>
+                            )}
+                          </div>
                           <Textarea
                             value={attr.choices?.join("\n") || ""}
                             disabled={isControlledMode}
@@ -660,7 +729,7 @@ export function ModelFormSidebar() {
 
         {!isPhone && (
         <SheetFooter className="mt-auto border-t pt-4">
-          <Button variant="outline" onClick={close} disabled={submitting}>
+          <Button variant="outline" onClick={requestClose} disabled={submitting}>
             Cancel
           </Button>
           <Button onClick={() => void handleSubmit()} disabled={!isFormValid || !onSaveCallback || submitting}>
@@ -678,6 +747,25 @@ export function ModelFormSidebar() {
         </SheetFooter>
         )}
       </SheetContent>
+      <AlertDialog open={discardOpen} onOpenChange={setDiscardOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard your changes?</AlertDialogTitle>
+            <AlertDialogDescription>The changes to this model have not been saved and will be lost.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setDiscardOpen(false)
+                close()
+              }}
+            >
+              Discard
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Sheet>
   )
 }

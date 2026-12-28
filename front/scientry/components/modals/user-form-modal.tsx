@@ -38,7 +38,7 @@ export function UserFormModal({ open, onOpenChange, editingUser, onSuccess }: Us
   const [formData, setFormData] = useState<User>({
     name: "",
     password: "",
-    role: "project_manager",
+    role: "researcher",
     projects: [],
   })
   const [availableProjects, setAvailableProjects] = useState<string[]>([])
@@ -81,7 +81,7 @@ export function UserFormModal({ open, onOpenChange, editingUser, onSuccess }: Us
       setFormData({
         name: "",
         password: "",
-        role: currentUser?.role === "project_manager" ? "researcher" : "project_manager",
+        role: "researcher",
         projects: [],
       })
     }

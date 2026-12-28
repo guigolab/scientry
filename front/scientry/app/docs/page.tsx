@@ -134,8 +134,17 @@ const sections: DocSection[] = [
     icon: FileArchive,
     body: (
       <ul className="list-disc space-y-1.5 pl-5">
+        <li>Search records by keyword (record id and text attributes) or with the filter panel.</li>
+        <li>
+          Tick records in the table to export or delete just those; deleting a record also deletes the
+          records of the models below it.
+        </li>
         <li>Download a model&apos;s records as a TSV report, with the current filters applied.</li>
-        <li>Archive a project to make it read-only without deleting its data.</li>
+        <li>
+          Archive a project to make it read-only without deleting its data. An administrator can
+          delete an archived project for good (its audit history is kept).
+        </li>
+        <li>Change your own password from the user menu at the bottom of the sidebar.</li>
         <li>Export charts as PNG images.</li>
         <li>
           Review the project&apos;s activity feed to see who created, updated, or deleted

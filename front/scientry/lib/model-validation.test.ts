@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest"
 import type { ResearchFilter, ResearchModel } from "@/types"
 import {
   cleanModelForSave,
+  MODEL_NAME_FORBIDDEN,
+  nameError,
   normalizeChoices,
   referenceReaches,
   renameIdFormatKey,
@@ -20,6 +22,26 @@ const m = (name: string, extra: Partial<ResearchModel> = {}): ResearchModel => (
   fields: [f("a")],
   id_format: ["a"],
   ...extra,
+})
+
+describe("nameError", () => {
+  it("refuses what would break a url or a TSV column path", () => {
+    expect(nameError("Model name", "a/b")).toMatch(/cannot contain/)
+    expect(nameError("Model name", "a%b")).toMatch(/cannot contain/)
+    expect(nameError("Model name", "Sample 1.5", MODEL_NAME_FORBIDDEN)).toMatch(/cannot contain/)
+    expect(nameError("Model name", "a,b", MODEL_NAME_FORBIDDEN)).toMatch(/cannot contain/)
+    expect(nameError("Model name", " lead")).toMatch(/space/)
+    expect(nameError("Model name", "x".repeat(129))).toMatch(/longer/)
+  })
+  it("accepts ordinary names, even with a dot where dots are allowed (projects)", () => {
+    expect(nameError("Model name", "Sample 1", MODEL_NAME_FORBIDDEN)).toBeUndefined()
+    expect(nameError("Project name", "v1.5")).toBeUndefined()
+  })
+  it("keeps a stored model name that the new rule would refuse (production data stays editable)", () => {
+    const stored = { name: "Sample 1.5", fields: [{ key: "a", type: "text" }], id_format: ["a"] } as never
+    expect(validateModel(stored, [stored], "Sample 1.5").name).toBeUndefined()
+    expect(validateModel({ ...(stored as object), name: "Sample 2.5" } as never, [stored], "Sample 1.5").name).toMatch(/cannot contain/)
+  })
 })
 
 describe("validateModel", () => {

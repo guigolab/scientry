@@ -24,6 +24,8 @@ interface BulkDeleteRecordsModalProps {
   projectName?: string
   modelName: string
   recordCount: number
+  /** Models below this one: all of their records are deleted too. */
+  childModelNames?: string[]
   onConfirm: () => Promise<void>
 }
 
@@ -35,6 +37,7 @@ export function BulkDeleteRecordsModal({
   projectName,
   modelName,
   recordCount,
+  childModelNames = [],
   onConfirm,
 }: BulkDeleteRecordsModalProps) {
   const [confirmText, setConfirmText] = useState("")
@@ -84,6 +87,12 @@ export function BulkDeleteRecordsModal({
                 ) : null}
                 .
               </p>
+              {childModelNames.length > 0 && (
+                <p>
+                  Every record of <span className="font-medium text-foreground">{childModelNames.join(", ")}</span>{" "}
+                  (and the models below) is deleted with them.
+                </p>
+              )}
               <p className="text-destructive font-medium">This action cannot be undone.</p>
               <div className="space-y-2 pt-2">
                 <Label htmlFor="confirm-bulk-delete">

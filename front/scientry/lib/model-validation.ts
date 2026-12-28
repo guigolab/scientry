@@ -10,6 +10,25 @@ export const RESERVED_KEYS = [
   "_data", "_fields", "_meta",
 ] as const
 
+const URL_UNSAFE_NAME = /[/\\?#%\u0000-\u001f\u007f]/
+const MAX_NAME_LENGTH = 128
+/** Extra characters a model name cannot have ('.' separates TSV column paths, ',' field lists). */
+export const MODEL_NAME_FORBIDDEN = ".,$"
+
+/**
+ * Mirrors `server/helpers/schema.py::name_error`: why a project/model name cannot be used (undefined if it can).
+ * Only for new or changed names; names already stored keep working.
+ */
+export function nameError(label: string, value: string, extraForbidden = ""): string | undefined {
+  if (!value.trim()) return `${label} is mandatory`
+  if (value !== value.trim()) return `${label} cannot start or end with a space`
+  if (value.length > MAX_NAME_LENGTH) return `${label} cannot be longer than ${MAX_NAME_LENGTH} characters`
+  if (URL_UNSAFE_NAME.test(value) || [...extraForbidden].some((c) => value.includes(c))) {
+    return `${label} cannot contain ${["/", "\\", "?", "#", "%", ...extraForbidden].join(" ")} or control characters`
+  }
+  return undefined
+}
+
 export interface FieldErrors {
   key?: string
   /** Non-blocking: a legacy key that would be rejected on a new attribute. */
@@ -98,6 +117,7 @@ export function validateModel(model: ResearchModel, existingModels: ResearchMode
   const others = existingModels.filter((m) => m.name !== originalName)
 
   if (name.length < 3) out.name = "Model name must be at least 3 characters"
+  else if (name !== originalName && nameError("Model name", name, MODEL_NAME_FORBIDDEN)) out.name = nameError("Model name", name, MODEL_NAME_FORBIDDEN)
   else if (others.some((m) => m.name === name)) out.name = "This model name already exists in this project"
 
   const parent = model.reference_model

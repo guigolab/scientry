@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useMemo } from "react"
+import { Fragment, useEffect, useState, useMemo } from "react"
 import { useParams, usePathname, useRouter, notFound } from "next/navigation"
 import useSWR from "swr"
 import { PageHeader } from "@/components/page-header"
@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Info, Database, FileText, Image, Edit, Trash2, ArrowLeft, MoreHorizontal } from "lucide-react"
+import { Info, Database, FileText, Image, Edit, Trash2, ChevronRight, MoreHorizontal } from "lucide-react"
 import { updateModel, deleteModel } from "@/lib/api"
 import {
   modelStatsKey,
@@ -30,6 +30,8 @@ import { ModelDeleteModal } from "@/components/modals/model-delete-modal"
 import Link from "next/link"
 import { cn } from "@/lib/utils"
 import { seg } from "@/lib/url"
+import { tapeOf } from "@/lib/tape"
+import { Tape } from "@/components/tape"
 
 const ARCHIVED_REASON = "This project is archived and read-only"
 
@@ -123,6 +125,15 @@ function ModelLayoutContent({ children }: ModelLayoutProps) {
     { value: "protocols", label: "Protocols", icon: FileText, count: totalProtocols },
     { value: "images", label: "Images", icon: Image, count: totalImages },
   ]
+
+  const modelNames = useMemo(() => projectSchema?.models.map((m) => m.name) ?? [], [projectSchema])
+  const ancestors = useMemo(() => {
+    const out: string[] = []
+    const byName = new Map(projectSchema?.models.map((m) => [m.name, m]) ?? [])
+    for (let p = currentModel?.reference_model; p && byName.has(p) && !out.includes(p); p = byName.get(p)?.reference_model)
+      out.unshift(p)
+    return out
+  }, [projectSchema, currentModel])
 
   const dependentModels = useMemo(() => {
     if (!projectSchema || !currentModel) return []
@@ -243,33 +254,38 @@ function ModelLayoutContent({ children }: ModelLayoutProps) {
 
       <div className="flex flex-col gap-6 p-4 lg:p-6">
         <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="truncate text-3xl font-bold text-foreground">{currentModel.name}</h1>
-            <Badge variant={isArchived ? "secondary" : "default"} className="shrink-0">
-              {isArchived ? "Archived" : "Active"}
-            </Badge>
-            <span className="shrink-0 text-sm font-medium text-muted-foreground">
-              {fields.length} attribute{fields.length !== 1 ? "s" : ""}
-            </span>
-            {currentModel.reference_model && (
-              <Badge variant="outline" className="shrink-0">
-                <ArrowLeft className="mr-1 size-3" aria-hidden />
-                References:{" "}
-                <Link
-                  href={`${projectPath}/models/${encodeURIComponent(currentModel.reference_model)}`}
-                  className="underline-offset-2 hover:underline"
-                >
-                  {currentModel.reference_model}
+          <h1 className="sr-only">{currentModel.name}</h1>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {ancestors.map((a) => (
+              <Fragment key={a}>
+                <Link href={`${projectPath}/models/${encodeURIComponent(a)}`} title={`Parent model ${a}`} className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <Tape color={tapeOf(modelNames, a)} size="sm">{a}</Tape>
                 </Link>
-              </Badge>
-            )}
+                <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden />
+              </Fragment>
+            ))}
+            <Tape color={tapeOf(modelNames, currentModel.name)} size="lg" unroll={0} key={currentModel.name}>
+              {currentModel.name}
+            </Tape>
+            {dependentModels.length > 0 && <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden />}
+            {dependentModels.map((c) => (
+              <Link key={c} href={`${projectPath}/models/${encodeURIComponent(c)}`} title={`Child model ${c}`} className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <Tape color={tapeOf(modelNames, c)} size="sm">{c}</Tape>
+              </Link>
+            ))}
+            {isArchived && <Badge variant="secondary" className="ml-2">Archived</Badge>}
           </div>
-          <p className="mt-1.5 line-clamp-2 text-sm text-muted-foreground">
-            {currentModel.description || "Model details and data management"}
+          <p className="mt-2.5 flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
+            {currentModel.description && <span>{currentModel.description} ·</span>}
+            <span>{fields.length} attribute{fields.length !== 1 ? "s" : ""} · ID</span>
+            <span className="font-mono text-xs text-foreground">
+              {currentModel.inherit_reference_id && currentModel.reference_model ? `{${currentModel.reference_model}}_` : ""}
+              {(currentModel.id_format ?? []).map((f) => `{${f}}`).join("_")}
+            </span>
           </p>
         </div>
 
-        <nav aria-label="Model sections" className="-mb-2 flex gap-1 overflow-x-auto border-b border-border">
+        <nav aria-label="Model sections" className="-mb-2 flex gap-1 overflow-x-auto border-b border-border [scrollbar-width:none]">
           {navigationOptions.map((opt) => {
             const Icon = opt.icon
             const isActive =
@@ -284,16 +300,16 @@ function ModelLayoutContent({ children }: ModelLayoutProps) {
                 className={cn(
                   "-mb-px inline-flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   isActive
-                    ? "border-primary text-foreground"
+                    ? "border-foreground text-foreground"
                     : "border-transparent text-muted-foreground hover:text-foreground"
                 )}
               >
                 <Icon className="size-4" aria-hidden />
                 {opt.label}
                 {opt.count !== undefined && opt.count > 0 && (
-                  <Badge variant="secondary" className="px-1.5 tabular-nums">
-                    {opt.count}
-                  </Badge>
+                  <span className="font-mono text-[11px] font-normal text-muted-foreground">
+                    {opt.count.toLocaleString()}
+                  </span>
                 )}
               </Link>
             )

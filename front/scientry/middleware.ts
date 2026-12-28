@@ -135,7 +135,14 @@ export async function middleware(request: NextRequest) {
   // Check project access for dynamic routes (skip list + create wizard).
   const projectIdMatch = pathname.match(/^\/projects\/([^/]+)/)
   if (projectIdMatch && projectIdMatch[1] !== "new") {
-    if (user.role !== "admin" && !user.projects?.includes(projectIdMatch[1])) {
+    // the path segment is percent-encoded; user.projects holds the plain ids
+    let projectId = projectIdMatch[1]
+    try {
+      projectId = decodeURIComponent(projectId)
+    } catch {
+      // malformed escape: compare as is (no access)
+    }
+    if (user.role !== "admin" && !user.projects?.includes(projectId)) {
       return redirectTo(request, "/unauthorized")
     }
   }
