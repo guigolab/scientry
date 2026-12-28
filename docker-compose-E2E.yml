@@ -8,6 +8,11 @@ services:
     env_file: .env
     volumes:
       - ./mongo-init.sh:/docker-entrypoint-initdb.d/mongo-init.sh:ro
+    # healthy only once the init script has created the app user (the server's first-admin bootstrap needs it)
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet -u \"$$DB_USER\" -p \"$$DB_PASS\" --authenticationDatabase admin \"$$DB_NAME\" --eval 'db.runCommand({ping:1})' >/dev/null"]
+      interval: 2s
+      retries: 60
   lims_server:
     build: ./server
     container_name: "${API_HOST}"
@@ -17,6 +22,7 @@ services:
       - ./project-spec.json:/server/project-spec.json:ro
       - e2e-files:/server/files
     env_file: .env
-    depends_on: [lims_db]
+    depends_on:
+      lims_db: {condition: service_healthy}
 volumes:
   e2e-files:

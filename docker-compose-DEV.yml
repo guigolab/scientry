@@ -18,6 +18,7 @@ services:
     build: ./server
     container_name: "${API_HOST}"
     restart: always
+    command: uwsgi app.ini --py-autoreload 1   # hot reload is dev only (not in app.ini)
     ports:
      - 5010:5000
     volumes:

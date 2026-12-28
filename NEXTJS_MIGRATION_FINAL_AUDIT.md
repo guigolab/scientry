@@ -1,3 +1,5 @@
+> **Historical document (August 2026).** Kept for the record, not as current status: the audit in `FINDINGS_AND_PENDING.md` found claims here that were wrong (for example that the YAML backend is gone, or that parity was complete). For the current state read `FINDINGS_AND_PENDING.md` and `PARITY_GAPS.md`.
+
 # Scientry — Next.js Migration Final Audit
 
 **Audit date:** 2026-08-16  
