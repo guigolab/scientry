@@ -10,13 +10,16 @@ def find_current_user():
     claims: the token lives for days and would keep demoted/removed users' privileges.
     """
     try:
-        username = get_jwt().get('username')
+        login = get_jwt()
+        username = login.get('username')
     except Exception:
         raise Unauthorized(description="Authenticate first")
     cached = g.get('_current_user')
     if cached is not None and cached.name == username:
         return cached
     user = User.objects(name=username).first() if isinstance(username, str) else None
+    if user and user.id.generation_time.timestamp() > login['iat']:
+        user = None  # a login from before this account existed: it belongs to a deleted user of the same name
     g._current_user = user
     return user
 

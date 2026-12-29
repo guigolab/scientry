@@ -1,5 +1,6 @@
 """users_service, helpers.user / helpers.auth, JWT role wrappers and the auth/users HTTP endpoints."""
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from bson import ObjectId
@@ -197,6 +198,14 @@ class TestGetCurrentUser:
         u = make_user("bob")
         login(u)
         u.delete()
+        assert client.get(whoami).status_code == 404
+
+    def test_old_login_does_not_open_a_new_account_of_the_same_name(self, client, login, make_user, whoami):
+        old = make_user("bob", Roles.RESEARCHER)
+        login(old)
+        old.delete()
+        created = datetime.now(timezone.utc) + timedelta(seconds=2)
+        User(id=ObjectId.from_datetime(created), name="bob", password="pw", role=Roles.ADMIN).save()
         assert client.get(whoami).status_code == 404
 
     def test_no_token_is_401(self, client, whoami):
