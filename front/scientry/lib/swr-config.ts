@@ -11,7 +11,6 @@
  */
 
 import { mutate } from "swr"
-import { apiFetch } from "./api-client"
 import {
   fetchProjects,
   getAuditLogs,
@@ -23,10 +22,15 @@ import {
   globalLookup,
   lookupProject,
 } from "./api"
+import { ApiError } from "./api-client"
+import { notify } from "./notify"
 import type { AuditLog, ProjectSchema, ResearchModel, UsersResponse } from "@/types"
 
 /** Drop every cached response (no refetch) so the next user/session never sees the previous one's data. */
 export const clearSwrCache = () => mutate(() => true, undefined, { revalidate: false })
+
+/** Keep the cached data and drop the cached errors: in suspense mode a stored error is thrown again without a new request. */
+export const forgetFailedAnswers = () => mutate(() => true, (data: unknown) => data, { revalidate: false })
 
 export const projectSchemaKey = (projectId: string) =>
   ["project-schema", projectId] as const
@@ -165,6 +169,8 @@ function logTime(log: AuditLog): number {
 export const swrConfig = {
   revalidateOnFocus: false,
   shouldRetryOnError: false,
-  /** Default fetcher for string keys pointing at API paths. Prefer key factories + typed fetchers. */
-  fetcher: (url: string) => apiFetch(url, { method: "GET" }),
+  // a 404 has its own page
+  onError: (error: unknown) => {
+    if (!(error instanceof ApiError && error.status === 404)) notify.error(error)
+  },
 }

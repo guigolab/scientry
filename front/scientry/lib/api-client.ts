@@ -32,43 +32,6 @@ export class ApiError extends Error {
   }
 }
 
-function buildHeaders(extra?: HeadersInit, cookies?: string): HeadersInit {
-  const csrfToken = getCookie("csrf_access_token", cookies)
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  }
-
-  if (csrfToken) {
-    headers["X-CSRF-TOKEN"] = csrfToken
-  }
-
-  if (cookies) {
-    headers["Cookie"] = cookies
-  }
-
-  if (extra) {
-    const extraObj =
-      extra instanceof Headers
-        ? Object.fromEntries(extra.entries())
-        : Array.isArray(extra)
-          ? Object.fromEntries(extra)
-          : (extra as Record<string, string>)
-    Object.assign(headers, extraObj)
-  }
-
-  return headers
-}
-
-function resolveErrorMessage(body: unknown, fallback: string): string {
-  if (body && typeof body === "object") {
-    const record = body as Record<string, unknown>
-    if (typeof record.message === "string" && record.message) return record.message
-    if (typeof record.description === "string" && record.description) return record.description
-    if (typeof record.msg === "string" && record.msg) return record.msg
-  }
-  return fallback
-}
-
 export function handleUnauthorized(): void {
   if (typeof window === "undefined") return
   const base = PUBLIC_BASE_PATH
@@ -79,15 +42,14 @@ export function handleUnauthorized(): void {
     base && pathname.startsWith(base) ? pathname.slice(base.length) || "/" : pathname
   const redirect = encodeURIComponent(`${appPath}${window.location.search}` || "/")
   if (!pathname.startsWith(loginPrefix)) {
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- runs outside React, and a full page load drops the data of the ended session
     window.location.href = `${loginPrefix}?redirect=${redirect}`
   }
 }
 
-export type ApiFetchOptions = RequestInit & {
+export type ApiFetchOptions = Omit<RequestInit, "headers"> & {
   /** Forward cookies for server-side calls (middleware / RSC). */
   cookies?: string
-  /** Skip JSON Content-Type (e.g. FormData uploads). */
-  skipJsonContentType?: boolean
 }
 
 /**
@@ -95,49 +57,29 @@ export type ApiFetchOptions = RequestInit & {
  */
 export async function apiFetch<T = unknown>(
   path: string,
-  options: ApiFetchOptions = {}
+  { cookies, ...options }: ApiFetchOptions = {}
 ): Promise<T> {
-  const { cookies, skipJsonContentType, headers: extraHeaders, ...rest } = options
-
-  const headers = buildHeaders(extraHeaders, cookies) as Record<string, string>
-  if (skipJsonContentType) {
-    delete headers["Content-Type"]
+  // The browser takes "." and ".." out of an address: to delete the record "." it would ask to delete all records.
+  if (path.split("?")[0].split("/").some((part) => part === "." || part === "..")) {
+    throw new ApiError('"." and ".." cannot be used in an address. To delete such a record, select its row and choose Delete', 400)
   }
+  const headers: Record<string, string> = { "Content-Type": "application/json" }
+  const csrfToken = getCookie("csrf_access_token", cookies)
+  if (csrfToken) headers["X-CSRF-TOKEN"] = csrfToken
+  if (cookies) headers["Cookie"] = cookies
 
-  const response = await fetch(resolveUrl(path), {
-    ...rest,
-    credentials: "include",
-    headers,
-  })
+  const response = await fetch(resolveUrl(path), { ...options, credentials: "include", headers })
 
-  if (response.status === 401) {
-    // Do not redirect away from the login endpoint itself (failed credentials).
-    const isAuthLogin = path.startsWith("/api/auth/login")
-    if (!isAuthLogin) {
-      handleUnauthorized()
-    }
-    const body = await response
-      .clone()
-      .json()
-      .catch(() => null)
-    const message = isAuthLogin
-      ? resolveErrorMessage(body, "Unable to sign in")
-      : "Session expired, please sign in again"
-    throw new ApiError(message, 401)
+  // A 401 of the login endpoint itself means wrong credentials: stay on the page and show the reason.
+  if (response.status === 401 && !path.startsWith("/api/auth/login")) {
+    handleUnauthorized()
+    throw new ApiError("Session expired, please sign in again", 401)
   }
 
   if (!response.ok) {
-    let body: unknown = null
-    try {
-      body = await response.json()
-    } catch {
-      // ignore non-JSON error bodies
-    }
-    const message = resolveErrorMessage(
-      body,
-      response.statusText || `Request failed (${response.status})`
-    )
-    throw new ApiError(message, response.status)
+    const body: unknown = await response.json().catch(() => null) // not every error body is JSON
+    const fallback = response.status === 401 ? "Unable to sign in" : response.statusText || `Request failed (${response.status})`
+    throw new ApiError(extractMessage(body, fallback), response.status)
   }
 
   // Empty / null bodies (e.g. some 201 responses)
@@ -153,13 +95,14 @@ export async function apiFetch<T = unknown>(
   }
 }
 
-/** Extract a human-readable success message from API response payloads. */
+/** The human-readable text of an API answer, for successes and errors alike. */
 export function extractMessage(data: unknown, fallback: string): string {
   if (typeof data === "string" && data) return data
   if (data && typeof data === "object") {
-    const record = data as Record<string, unknown>
-    if (typeof record.message === "string" && record.message) return record.message
-    if (typeof record.description === "string" && record.description) return record.description
+    const { message, description, msg } = data as Record<string, unknown>
+    for (const text of [message, description, msg]) {
+      if (typeof text === "string" && text) return text
+    }
   }
   return fallback
 }

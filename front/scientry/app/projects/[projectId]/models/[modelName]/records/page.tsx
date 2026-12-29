@@ -69,10 +69,10 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { notify } from "@/lib/notify"
 import useSWR from "swr"
 import { projectLookupKey, projectLookupFetcher } from "@/lib/swr-config"
-import { seg } from "@/lib/url"
+import { safeDecode, seg } from "@/lib/url"
 import { useProject } from "@/contexts/project-context"
 import { Gated } from "@/components/gated"
-import { EmptyState } from "@/components/empty-state"
+import { EmptyState, LoadFailed } from "@/components/empty-state"
 import { FieldLabel } from "@/components/field-label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -94,7 +94,7 @@ import { TsvExportModal } from "@/components/modals/tsv-export-modal"
 import type { AdHocChart } from "@/components/modals/chart-creation-modal"
 import { ChartCard } from "@/components/charts/chart-card"
 import { bucketStatsByMonth, toDistribution } from "@/lib/chart-utils"
-import { cn } from "@/lib/utils"
+import { cn, lastPageOffset } from "@/lib/utils"
 import { humanizeKey } from "@/lib/humanize"
 import {
   DEFAULT_LIST_OPERATOR,
@@ -106,12 +106,13 @@ import {
 } from "@/lib/filter-operators"
 import {
   buildRecordsSearchParams,
+  dateRange,
   filtersToApiParams,
   parseRecordsSearchParams,
   recordsSearchParamsEqual,
   type FilterState,
 } from "@/lib/records-filter-url"
-import { useBreakpoints } from "@/hooks/use-breakpoints"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { useRegisterShortcuts } from "@/components/keyboard-shortcuts-provider"
 
 // Split out of the initial records-page bundle: the TSV wizard and ad-hoc chart builder are
@@ -145,8 +146,8 @@ export default function RecordsPage() {
   const params = useParams()
   const router = useRouter()
   const searchParams = useSearchParams()
-  const modelName = decodeURIComponent(params.modelName as string)
-  const { isPhone } = useBreakpoints()
+  const modelName = safeDecode(params.modelName as string)
+  const isPhone = useIsMobile()
   const searchInputRef = useRef<HTMLInputElement>(null)
   const initialUrlState = useRef(parseRecordsSearchParams(searchParams)).current
   const {
@@ -155,12 +156,7 @@ export default function RecordsPage() {
     schema,
     isArchived,
     canEditData,
-    loading: projectLoading,
-    error: projectError,
   } = useProject()
-
-  const schemaLoading = projectLoading && !schema
-  const schemaError = projectError
 
   const currentModel = useMemo(() => {
     if (!schema) return null
@@ -187,6 +183,7 @@ export default function RecordsPage() {
   const totalUnfiltered = currentModel ? (projectLookup?.[currentModel.name] ?? 0) : 0
 
   const [recordsLoading, setRecordsLoading] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
   const fetchIdRef = useRef(0)
   const [records, setRecords] = useState<ResearchRecord[]>([])
   const [totalRecords, setTotalRecords] = useState(0)
@@ -249,12 +246,6 @@ export default function RecordsPage() {
   // Row checkboxes: the chosen item_ids of the page being shown (cleared whenever the rows reload).
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [selectedDeleteOpen, setSelectedDeleteOpen] = useState(false)
-
-  useEffect(() => {
-    if (schemaError) {
-      notify.error(schemaError)
-    }
-  }, [schemaError])
 
   // Consume the `?action=new-record` / `?action=import-tsv` deep links from QuickActions.
   useEffect(() => {
@@ -322,7 +313,7 @@ export default function RecordsPage() {
     if (debouncedGlobalSearch) params.q = debouncedGlobalSearch
 
     return params
-  }, [activeFilters, debouncedGlobalSearch, currentModel])
+  }, [activeFilters, debouncedGlobalSearch])
 
   // Fetch records from API
   const fetchRecords = useCallback(async () => {
@@ -346,14 +337,20 @@ export default function RecordsPage() {
 
       const data = await getRecords(projectId, modelName, params)
       if (fetchId !== fetchIdRef.current) return
+      if (!data.data?.length && offset > 0 && data.total > 0) {
+        setOffset(lastPageOffset(data.total, limit))
+        return
+      }
       setRecords(data.data || [])
       setSelectedIds(new Set())
       setTotalRecords(data.total || 0)
+      setLoadFailed(false)
     } catch (error) {
       if (fetchId !== fetchIdRef.current) return
       notify.error(error)
       setRecords([])
       setTotalRecords(0)
+      setLoadFailed(true)
     } finally {
       if (fetchId === fetchIdRef.current) setRecordsLoading(false)
     }
@@ -413,6 +410,7 @@ export default function RecordsPage() {
     if (!field && selectedFilterField !== "reference_id") return
 
     const newFilters = { ...activeFilters }
+    delete newFilters[selectedFilterField] // an emptied value takes the filter away
 
     if (selectedFilterField === "reference_id") {
       if (referenceFilterValue) {
@@ -443,7 +441,7 @@ export default function RecordsPage() {
         }
       }
     } else if (field?.type === "date") {
-      if (dateFilterStart && dateFilterEnd) {
+      if (dateFilterStart || dateFilterEnd) {
         newFilters[selectedFilterField] = {
           operator: "range",
           value: { gte: dateFilterStart, lte: dateFilterEnd },
@@ -503,10 +501,10 @@ export default function RecordsPage() {
       } else if (field?.type === "number") {
         setNumberFilterRule(String(filter.operator))
         setNumberFilterValue(String(filter.value ?? ""))
-      } else if (field?.type === "date" && filter.operator === "range" && filter.value && typeof filter.value === "object") {
-        const range = filter.value as { gte?: string; lte?: string }
-        setDateFilterStart(range.gte || "")
-        setDateFilterEnd(range.lte || "")
+      } else if (field?.type === "date") {
+        const { gte = "", lte = "" } = dateRange(filter)
+        setDateFilterStart(gte)
+        setDateFilterEnd(lte)
       }
     }
     setFilterPanelOpen(true)
@@ -542,16 +540,8 @@ export default function RecordsPage() {
         } else if (field.type === "number") {
           label = `${name} ${operatorLabel(filter.operator)}: ${filter.value}`
         } else if (field.type === "date") {
-          if (
-            filter.operator === "range" &&
-            filter.value &&
-            typeof filter.value === "object" &&
-            "gte" in filter.value &&
-            "lte" in filter.value
-          ) {
-            const range = filter.value as { gte: string; lte: string }
-            label = `${name}: ${range.gte} – ${range.lte}`
-          }
+          const { gte, lte } = dateRange(filter)
+          label = gte && lte ? `${name}: ${gte} – ${lte}` : gte ? `${name}: from ${gte}` : `${name}: until ${lte}`
         }
       }
 
@@ -763,7 +753,7 @@ export default function RecordsPage() {
       setRelatedCount(results.reduce((sum, r) => sum + (r.total || 0), 0))
     } catch (error) {
       notify.error(error)
-      setRelatedCount(0)
+      setDeleteDialogOpen(false) // without the count it would not warn about the child records
     }
   }
 
@@ -789,8 +779,9 @@ export default function RecordsPage() {
   }
 
   const handleExportSelected = async () => {
+    if (!currentModel) return
     try {
-      await downloadSelectedRecordsTsv(projectId, modelName, [...selectedIds])
+      await downloadSelectedRecordsTsv(projectId, currentModel, [...selectedIds])
     } catch (error) {
       notify.error(error)
     }
@@ -821,14 +812,6 @@ export default function RecordsPage() {
     }
     const clamped = Math.min(Math.max(1, Math.floor(page)), totalPages)
     setOffset((clamped - 1) * limit)
-  }
-
-  if (schemaLoading) {
-    return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <Loader2 className="size-6 animate-spin text-muted-foreground" />
-      </div>
-    )
   }
 
   if (!currentModel) {
@@ -959,7 +942,7 @@ export default function RecordsPage() {
                       Add Filter
                     </Button>
                   </PopoverTrigger>
-                  <PopoverContent className="w-96" align="start">
+                  <PopoverContent className="w-96" align="start" aria-label="Add Filter">
                     <div className="space-y-4">
                       <h3 className="font-semibold">Add Filter</h3>
                       
@@ -967,7 +950,7 @@ export default function RecordsPage() {
                       <div className="space-y-2">
                         <Label>Field</Label>
                         <Select value={selectedFilterField} onValueChange={setSelectedFilterField}>
-                          <SelectTrigger>
+                          <SelectTrigger aria-label="Field">
                             <SelectValue placeholder="Select field to filter" />
                           </SelectTrigger>
                           <SelectContent>
@@ -1002,7 +985,7 @@ export default function RecordsPage() {
                             <div className="space-y-2">
                               <Label>Filter Rule</Label>
                               <Select value={textFilterRule} onValueChange={setTextFilterRule}>
-                                <SelectTrigger>
+                                <SelectTrigger aria-label="Filter rule">
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -1027,7 +1010,7 @@ export default function RecordsPage() {
                             <div className="space-y-2">
                               <Label>Match</Label>
                               <Select value={selectFilterRule} onValueChange={setSelectFilterRule}>
-                                <SelectTrigger>
+                                <SelectTrigger aria-label="Match">
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -1079,7 +1062,7 @@ export default function RecordsPage() {
                             <div className="space-y-2">
                               <Label>Filter Rule</Label>
                               <Select value={numberFilterRule} onValueChange={setNumberFilterRule}>
-                                <SelectTrigger>
+                                <SelectTrigger aria-label="Filter rule">
                                   <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -1109,6 +1092,7 @@ export default function RecordsPage() {
                                   <Label className="text-xs">Start Date</Label>
                                   <Input
                                     type="date"
+                                    aria-label="Start Date"
                                     value={dateFilterStart}
                                     onChange={(e) => setDateFilterStart(e.target.value)}
                                   />
@@ -1117,6 +1101,7 @@ export default function RecordsPage() {
                                   <Label className="text-xs">End Date</Label>
                                   <Input
                                     type="date"
+                                    aria-label="End Date"
                                     value={dateFilterEnd}
                                     onChange={(e) => setDateFilterEnd(e.target.value)}
                                   />
@@ -1207,7 +1192,9 @@ export default function RecordsPage() {
                 ))}
               </div>
             ) : records.length === 0 ? (
-              activeFilterChips.length > 0 || globalSearch ? (
+              loadFailed ? (
+                <LoadFailed what="the records" onRetry={fetchRecords} className="m-4" />
+              ) : activeFilterChips.length > 0 || globalSearch ? (
                 <EmptyState
                   variant="no-results"
                   title="No records match your filters"
@@ -1526,6 +1513,7 @@ export default function RecordsPage() {
                     <span>Page</span>
                     <Input
                       type="number"
+                      aria-label="Page number"
                       min={1}
                       max={totalPages}
                       value={pageInput}

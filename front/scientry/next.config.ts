@@ -29,7 +29,12 @@ const nextConfig: NextConfig = {
   },
   // Default proxy timeout is 30 s; long TSV imports / zip downloads need more (old nginx: 3600 s).
   // Alternative: route /api straight to Flask in production nginx and skip this rewrite.
-  experimental: { proxyTimeout: 3_600_000 },
+  experimental: {
+    proxyTimeout: 3_600_000,
+    // shortcut: Next cuts a proxied upload off at 10 MB by default, and keeps it in memory up to this size. Fine for
+    // development (production sends /lims/api straight to Flask), route /api around Next where memory matters.
+    proxyClientMaxBodySize: "1gb",
+  },
   // Smaller production images (see front/scientry/Dockerfile).
   ...(process.env.NEXT_OUTPUT === "standalone" ? { output: "standalone" as const } : {}),
   async redirects() {

@@ -36,7 +36,7 @@ export default function RootLayout({
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <AppProviders>
             <AuthProvider>
-              <SidebarStoreProvider defaultOpen={true}>
+              <SidebarStoreProvider>
                 <SidebarProvider>
                   <AppFrame>{children}</AppFrame>
                 </SidebarProvider>

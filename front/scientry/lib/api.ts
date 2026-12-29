@@ -526,33 +526,14 @@ export interface TsvUploadParams {
   behaviour: "SKIP" | "UPDATE"
 }
 
-/** One hour, matching the Vue client's dedicated upload timeout for large files. */
+/** One hour: large files on a slow connection. */
 const UPLOAD_TIMEOUT_MS = 60 * 60 * 1000
 
-/**
- * Uploads a TSV file to `POST .../records/upload` (upload_service.upload_tsv). Uses
- * `XMLHttpRequest` directly (rather than `apiFetch`/`fetch`) so real upload progress can be
- * reported via `onProgress`, matching the Vue client's progress bar.
- */
-export function uploadRecordsTsv(
-  projectId: string,
-  modelName: string,
-  params: TsvUploadParams,
-  onProgress?: (percent: number) => void
-): Promise<string> {
+/** Sends a form with upload progress (`fetch` cannot report it). */
+function uploadForm(path: string, formData: FormData, done: string, onProgress?: (percent: number) => void): Promise<string> {
   return new Promise((resolve, reject) => {
-    const formData = new FormData()
-    formData.append("file", params.file)
-    formData.append("map", JSON.stringify(params.map))
-    formData.append("referenceFields", JSON.stringify(params.referenceFields ?? []))
-    formData.append("behaviour", params.behaviour)
-
     const xhr = new XMLHttpRequest()
-    xhr.open(
-      "POST",
-      resolveUrl(`/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/records/upload`),
-      true
-    )
+    xhr.open("POST", resolveUrl(path), true)
     xhr.withCredentials = true
     xhr.timeout = UPLOAD_TIMEOUT_MS
 
@@ -588,14 +569,42 @@ export function uploadRecordsTsv(
         return
       }
 
-      resolve(extractMessage(body, "Upload complete"))
+      resolve(extractMessage(body, done))
     }
 
-    xhr.onerror = () => reject(new ApiError("Network error during upload", 0))
+    // The server closes the connection on a file over its limit, which the browser reports like a network failure.
+    xhr.onerror = () => reject(new ApiError("Upload failed: the connection was lost, or the file is larger than the server accepts", 0))
     xhr.ontimeout = () => reject(new ApiError("Upload timed out", 0))
 
     xhr.send(formData)
   })
+}
+
+/** Hands a file made in the page to the browser as a download. */
+export function saveBlob(blob: Blob, filename: string) {
+  const href = URL.createObjectURL(blob)
+  const link = document.createElement("a")
+  link.href = href
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(href)
+}
+
+/** Uploads a TSV file to `POST .../records/upload` (upload_service.upload_tsv). */
+export function uploadRecordsTsv(
+  projectId: string,
+  modelName: string,
+  params: TsvUploadParams,
+  onProgress?: (percent: number) => void
+): Promise<string> {
+  const formData = new FormData()
+  formData.append("file", params.file)
+  formData.append("map", JSON.stringify(params.map))
+  formData.append("referenceFields", JSON.stringify(params.referenceFields ?? []))
+  formData.append("behaviour", params.behaviour)
+  return uploadForm(`/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/records/upload`, formData, "Upload complete", onProgress)
 }
 
 /**
@@ -622,56 +631,24 @@ export async function downloadRecordsTsv(
     })
   }
 
-  const response = await fetch(
-    resolveUrl(`/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/records?${queryParams.toString()}`),
-    { method: "GET", credentials: "include" }
+  await downloadBlob(
+    `/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/records?${queryParams.toString()}`,
+    `${modelName}_report.tsv`
   )
-
-  if (response.status === 401) {
-    handleUnauthorized()
-    throw new ApiError("Session expired, please sign in again", 401)
-  }
-
-  if (!response.ok) {
-    let message = response.statusText || `Export failed (${response.status})`
-    try {
-      const body = await response.json()
-      message = extractMessage(body, message)
-    } catch {
-      // Non-JSON error body (e.g. plain text) — fall back to statusText.
-    }
-    throw new ApiError(message, response.status)
-  }
-
-  const blob = await response.blob()
-  const href = URL.createObjectURL(blob)
-  const link = document.createElement("a")
-  link.href = href
-  link.download = `${modelName}_report.tsv`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  URL.revokeObjectURL(href)
 }
 
-/** Downloads only the chosen records as TSV (`POST .../records/export`: a long id list does not fit in a URL). */
+/** Downloads only the chosen records as TSV, with every column (`POST .../records/export`: a long id list does not fit in a URL). */
 export async function downloadSelectedRecordsTsv(
   projectId: string,
-  modelName: string,
+  model: ResearchModel,
   itemIds: string[]
 ): Promise<void> {
+  const fields = ["item_id", ...(model.reference_model ? ["reference_id"] : []), ...model.fields.map((f) => f.key)]
   const tsv = await apiFetch<string>(
-    `/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/records/export`,
-    { method: "POST", body: JSON.stringify({ item_ids: itemIds, format: "tsv" }) }
+    `/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(model.name)}/records/export`,
+    { method: "POST", body: JSON.stringify({ item_ids: itemIds, fields: fields.join(","), format: "tsv" }) }
   )
-  const href = URL.createObjectURL(new Blob([tsv], { type: "text/tab-separated-values" }))
-  const link = document.createElement("a")
-  link.href = href
-  link.download = `${modelName}_selected.tsv`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  URL.revokeObjectURL(href)
+  saveBlob(new Blob([tsv], { type: "text/tab-separated-values" }), `${model.name}_selected.tsv`)
 }
 
 // ---------------------------------------------------------------------------
@@ -688,8 +665,7 @@ export async function downloadSelectedRecordsTsv(
 //   POST   /api/projects/{project_id}/models/{model_name}/links  (multipart)
 //            files=<File> (repeated), metadata[{idx}][name|description|type] (index-aligned with
 //            files) -> { message } — enforces (project_id, model_name, name, type) uniqueness,
-//            raising 400 on the first duplicate/invalid file (files before it in the batch are
-//            already persisted, hence the client-side pre-submit uniqueness check).
+//            raising 400 on the first duplicate/invalid file; then none of them is saved.
 //   DELETE /api/projects/{project_id}/models/{model_name}/links/{type}/{name} -> message string
 //   GET    /api/files/{hash}/download -> raw file (attachment; server-side filename is
 //            `{hash}.{ext}`, so the client renames via the blob download pattern)
@@ -726,14 +702,10 @@ export interface LinkUploadMetadata {
   description?: string
 }
 
-/** One hour, matching the TSV upload timeout for large batches. */
-const LINK_UPLOAD_TIMEOUT_MS = 60 * 60 * 1000
-
 /**
  * Uploads one or more files to `POST .../links` in a single batch request. `metadata` must be
  * index-aligned with `files` (see `link_helper.process_payload`, which reads
- * `metadata[{idx}][name|description|type]`). Uses `XMLHttpRequest` directly for real upload
- * progress, matching `uploadRecordsTsv`.
+ * `metadata[{idx}][name|description|type]`).
  */
 export function uploadLinks(
   projectId: string,
@@ -743,60 +715,14 @@ export function uploadLinks(
   metadata: LinkUploadMetadata[],
   onProgress?: (percent: number) => void
 ): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const formData = new FormData()
-    files.forEach((file, index) => {
-      formData.append("files", file)
-      formData.append(`metadata[${index}][name]`, metadata[index]?.name ?? "")
-      formData.append(`metadata[${index}][description]`, metadata[index]?.description ?? "")
-      formData.append(`metadata[${index}][type]`, type)
-    })
-
-    const xhr = new XMLHttpRequest()
-    xhr.open("POST", resolveUrl(`/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/links`), true)
-    xhr.withCredentials = true
-    xhr.timeout = LINK_UPLOAD_TIMEOUT_MS
-
-    const csrfToken = getCookie("csrf_access_token")
-    if (csrfToken) {
-      xhr.setRequestHeader("X-CSRF-TOKEN", csrfToken)
-    }
-
-    if (onProgress) {
-      xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable) {
-          onProgress(Math.round((event.loaded * 100) / event.total))
-        }
-      }
-    }
-
-    xhr.onload = () => {
-      let body: unknown = null
-      try {
-        body = xhr.responseText ? JSON.parse(xhr.responseText) : null
-      } catch {
-        body = xhr.responseText
-      }
-
-      if (xhr.status === 401) {
-        handleUnauthorized()
-        reject(new ApiError("Session expired, please sign in again", 401))
-        return
-      }
-
-      if (xhr.status < 200 || xhr.status >= 300) {
-        reject(new ApiError(extractMessage(body, `Upload failed (${xhr.status})`), xhr.status))
-        return
-      }
-
-      resolve(extractMessage(body, "Files uploaded"))
-    }
-
-    xhr.onerror = () => reject(new ApiError("Network error during upload", 0))
-    xhr.ontimeout = () => reject(new ApiError("Upload timed out", 0))
-
-    xhr.send(formData)
+  const formData = new FormData()
+  files.forEach((file, index) => {
+    formData.append("files", file)
+    formData.append(`metadata[${index}][name]`, metadata[index]?.name ?? "")
+    formData.append(`metadata[${index}][description]`, metadata[index]?.description ?? "")
+    formData.append(`metadata[${index}][type]`, type)
   })
+  return uploadForm(`/api/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(modelName)}/links`, formData, "Files uploaded", onProgress)
 }
 
 export async function deleteLink(
@@ -812,7 +738,7 @@ export async function deleteLink(
   return extractMessage(data, `${name} deleted`)
 }
 
-/** Shared blob-download-and-click-trigger helper for the two link download endpoints below. */
+/** Fetches a file and hands it to the browser as a download. */
 async function downloadBlob(path: string, filename: string): Promise<void> {
   const response = await fetch(resolveUrl(path), { method: "GET", credentials: "include" })
 
@@ -832,15 +758,7 @@ async function downloadBlob(path: string, filename: string): Promise<void> {
     throw new ApiError(message, response.status)
   }
 
-  const blob = await response.blob()
-  const href = URL.createObjectURL(blob)
-  const link = document.createElement("a")
-  link.href = href
-  link.download = filename
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  URL.revokeObjectURL(href)
+  saveBlob(await response.blob(), filename)
 }
 
 /**

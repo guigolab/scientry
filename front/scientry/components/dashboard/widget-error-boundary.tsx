@@ -4,6 +4,7 @@ import { Component, type ReactNode } from "react"
 import { AlertTriangle } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { forgetFailedAnswers } from "@/lib/swr-config"
 
 interface WidgetErrorBoundaryProps {
   children: ReactNode
@@ -42,7 +43,14 @@ export class WidgetErrorBoundary extends Component<
           <CardContent className="flex flex-col items-center gap-2 py-8 text-center text-muted-foreground">
             <AlertTriangle className="size-6 text-destructive" />
             <p className="text-sm">Couldn&apos;t load {this.props.label}</p>
-            <Button size="sm" variant="outline" onClick={() => this.setState({ hasError: false })}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                forgetFailedAnswers()
+                this.setState({ hasError: false })
+              }}
+            >
               Try again
             </Button>
           </CardContent>

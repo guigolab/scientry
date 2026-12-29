@@ -1,9 +1,9 @@
 "use client"
 
+import { safeDecode } from "@/lib/url"
 import {
   createContext,
   useContext,
-  useEffect,
   useMemo,
   type ReactNode,
 } from "react"
@@ -18,7 +18,6 @@ import {
   projectSchemaKey,
   projectSchemaFetcher,
 } from "@/lib/swr-config"
-import { notify } from "@/lib/notify"
 import { ApiError } from "@/lib/api-client"
 import type { ProjectSchema, ResearchModel } from "@/types"
 
@@ -32,13 +31,11 @@ export type ProjectDetails = {
 
 interface ProjectContextValue {
   projectId: string
-  project: ProjectDetails | undefined
-  schema: (ProjectSchema & { models: ResearchModel[] }) | undefined
+  project: ProjectDetails
+  schema: ProjectSchema & { models: ResearchModel[] }
   isArchived: boolean
   canEditProject: boolean
   canEditData: boolean
-  loading: boolean
-  error: Error | undefined
   mutateProject: KeyedMutator<ProjectDetails>
   mutateSchema: KeyedMutator<ProjectSchema & { models: ResearchModel[] }>
 }
@@ -62,14 +59,13 @@ export function ProjectProvider({
   initialSchema,
 }: ProjectProviderProps) {
   const params = useParams()
-  const projectId = params.projectId as string
+  const projectId = safeDecode(params.projectId as string)
   const { user } = useAuth()
   const permissions = usePermissions()
 
   const {
     data: schema,
     error: schemaError,
-    isLoading: schemaLoading,
     mutate: mutateSchema,
   } = useSWR(
     user && projectId ? projectSchemaKey(projectId) : null,
@@ -80,23 +76,15 @@ export function ProjectProvider({
   const {
     data: project,
     error: projectError,
-    isLoading: projectLoading,
     mutate: mutateProject,
   } = useSWR(user && projectId ? projectKey(projectId) : null, projectFetcher, {
     fallbackData: initialProject,
   })
 
   const error = (schemaError || projectError) as Error | undefined
-  const loading = !user || schemaLoading || projectLoading
   const notFoundError =
     (schemaError instanceof ApiError && schemaError.status === 404) ||
     (projectError instanceof ApiError && projectError.status === 404)
-
-  useEffect(() => {
-    if (error && !notFoundError) {
-      notify.error(error)
-    }
-  }, [error, notFoundError])
 
   if (notFoundError) {
     notFound()
@@ -108,13 +96,11 @@ export function ProjectProvider({
   const value = useMemo<ProjectContextValue>(
     () => ({
       projectId,
-      project,
-      schema,
+      project: project!, // nothing below is shown before both are loaded
+      schema: schema!,
       isArchived: Boolean(project?.archived),
       canEditProject,
       canEditData,
-      loading,
-      error,
       mutateProject,
       mutateSchema,
     }),
@@ -124,29 +110,20 @@ export function ProjectProvider({
       schema,
       canEditProject,
       canEditData,
-      loading,
-      error,
       mutateProject,
       mutateSchema,
     ]
   )
 
-  if (!user || loading) {
+  if (!user || !project || !schema) {
+    // Without data an error goes to the nearest `error.tsx`, which can try again. With data the page stays: a failed
+    // refresh must not close an open form.
+    if (user && error) throw error
     return (
       <div className="flex min-h-screen items-center justify-center">
         <Loader2 className="size-6 animate-spin text-muted-foreground" />
       </div>
     )
-  }
-
-  // Non-404 errors (network/5xx) bubble to the nearest `error.tsx` boundary instead of a
-  // silent "not found" message — those are recoverable via retry, unlike a missing project.
-  if (error) {
-    throw error
-  }
-
-  if (!project || !schema) {
-    notFound()
   }
 
   return (

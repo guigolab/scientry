@@ -7,6 +7,7 @@ export const ATTRIBUTE_TYPES = ["text", "number", "date", "select"] as const
 export const RESERVED_KEYS = [
   "project_id", "model_name", "item_id", "created_by", "created", "id", "pk", "_id", "_cls",
   "reference_id", "save", "update", "modify", "delete", "reload", "validate", "clean", "to_mongo",
+  "to_json", "self", "slice",
   "_data", "_fields", "_meta",
 ] as const
 
@@ -88,8 +89,8 @@ function fieldErrors(
   const lowerId = trimmedKey.toLowerCase() === "id" // never exempt, even for stored keys
   const badName = reserved.has(trimmedKey) || lowerId
     ? `"${trimmedKey}" is a reserved name`
-    : /^\$|\.|__/.test(trimmedKey)
-      ? "Name cannot start with $ nor contain . or __"
+    : /^[$_]|[.,]|__|^\d+$/.test(trimmedKey)
+      ? "Name cannot start with $ or _, contain a dot, a comma or __, or be only digits"
       : undefined
   if (!trimmedKey) e.key = "Name is required"
   // Keys already stored on this model stay editable (production data); only new/renamed keys are checked.
@@ -106,6 +107,10 @@ function fieldErrors(
   }
   return e
 }
+
+/** Attributes of the identifier with several values: the form and a file write them differently, that makes two ids. */
+const severalInId = (model: ResearchModel): string[] =>
+  model.fields.filter((f) => f.type === "select" && f.multi && model.id_format.includes(f.key)).map((f) => f.key)
 
 /**
  * Client-side mirror of the server's model rules (server is authoritative).
@@ -135,14 +140,20 @@ export function validateModel(model: ResearchModel, existingModels: ResearchMode
     const e = fieldErrors(f, keys[i], keys.filter((k) => k === keys[i]).length, reserved, legacy)
     // duplicates still block even for legacy keys
     if (!e.key && keys[i] && keys.filter((k) => k === keys[i]).length > 1) e.key = `"${keys[i]}" is used more than once`
+    // Stored values move with a renamed attribute: they must not end up among those of another stored one.
+    const from = f.storedKey?.trim()
+    const taken = from ? from !== keys[i] && legacy.has(keys[i]) : model.fields.some((o) => o.storedKey?.trim() === keys[i])
+    if (!e.key && taken) e.key = `"${keys[i]}" still belongs to a stored attribute: save its new name or its removal first`
     out.fields.push(e)
   })
 
   if (model.fields.length === 0) out.noFields = true
   const known = new Set(keys.filter(Boolean))
   const unknown = model.id_format.map((k) => k.trim()).filter((k) => k && !known.has(k))
+  const several = severalInId(model).filter((key) => !stored || !severalInId(stored).includes(key))
   if (model.id_format.length === 0) out.idFormat = "Select at least one attribute for the identifier"
   else if (unknown.length) out.idFormat = `Identifier uses unknown attribute(s): ${unknown.join(", ")}`
+  else if (several.length) out.idFormat = `The identifier cannot use an attribute with several values: ${several.join(", ")}`
 
   if (out.name) out.summary.push(out.name)
   if (out.reference) out.summary.push(out.reference)
@@ -156,11 +167,15 @@ export function validateModel(model: ResearchModel, existingModels: ResearchMode
 
 /** Normalised copy sent to the API: trimmed name/keys/id_format, clean choices, no UI-only flags. */
 export function cleanModelForSave(model: ResearchModel): ResearchModel {
+  const renamed = model.fields.flatMap(({ storedKey, key }) =>
+    storedKey && storedKey !== key.trim() ? [[storedKey, key.trim()]] : []
+  )
   return {
     ...model,
+    ...(renamed.length > 0 ? { renamed_fields: Object.fromEntries(renamed) } : {}),
     name: model.name.trim(),
     id_format: model.id_format.map((k) => k.trim()),
-    fields: model.fields.map(({ fromTSV: _fromTSV, tsvKey: _tsvKey, ...rest }) => ({
+    fields: model.fields.map(({ tsvKey: _tsvKey, storedKey: _storedKey, ...rest }) => ({
       ...rest,
       key: rest.key.trim(),
       choices: rest.type === "select" ? normalizeChoices(rest.choices) : rest.choices,

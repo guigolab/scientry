@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useCallback, useRef, useMemo, Suspense } from "react"
+import { useEffect, useState, useCallback, useMemo, Suspense } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { PageHeader } from "@/components/page-header"
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { CardGridSkeleton } from "@/components/skeletons/layout-skeletons"
+import { LoadFailed } from "@/components/empty-state"
 import { Archive, ArchiveRestore, Plus, Activity, Network, Pencil, Trash2, CornerLeftUp } from "lucide-react"
 import { lookupProjectDetail, archiveProject, unarchiveProject, createModel, updateProject, deleteProject } from "@/lib/api"
 import { notify } from "@/lib/notify"
@@ -28,14 +29,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 const ARCHIVED_REASON = "This project is archived and read-only"
 
-interface MappedModel {
-  name: string
-  refModel: string | undefined
-  counts: number
-  protocols: number
-  images: number
-}
-
 function ProjectDetailsPageContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -49,11 +42,8 @@ function ProjectDetailsPageContent() {
   } = useProject()
 
   const [statsLoading, setStatsLoading] = useState(true)
-  const hasLoadedStatsRef = useRef(false)
-  const [mappedModels, setMappedModels] = useState<MappedModel[]>([])
-  const [totalRecords, setTotalRecords] = useState(0)
-  const [totalProtocols, setTotalProtocols] = useState(0)
-  const [totalImages, setTotalImages] = useState(0)
+  // undefined until the first answer: "0 records" would be wrong, above all in the question before a delete
+  const [stats, setStats] = useState<Awaited<ReturnType<typeof lookupProjectDetail>>>()
   const [showArchiveModal, setShowArchiveModal] = useState(false)
   const [showEditModal, setShowEditModal] = useState(false)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
@@ -66,29 +56,12 @@ function ProjectDetailsPageContent() {
     if (!projectId || !projectSchema) return
 
     try {
-      // Only block the page on the first load; later refreshes (after model create, etc.) update in place.
-      if (!hasLoadedStatsRef.current) setStatsLoading(true)
-
-      const stats = await lookupProjectDetail(projectId)
-      const mapped: MappedModel[] = projectSchema.models.map((model) => ({
-        name: model.name,
-        refModel: model.reference_model,
-        counts: stats[model.name]?.records ?? 0,
-        protocols: stats[model.name]?.protocols ?? 0,
-        images: stats[model.name]?.images ?? 0,
-      }))
-      setMappedModels(mapped)
-      setTotalRecords(mapped.reduce((sum, m) => sum + m.counts, 0))
-      setTotalProtocols(mapped.reduce((sum, m) => sum + m.protocols, 0))
-      setTotalImages(mapped.reduce((sum, m) => sum + m.images, 0))
-
-      setTimeout(() => {
-        setExistingModels(projectSchema.models)
-      }, 0)
+      setStatsLoading(true)
+      setStats(await lookupProjectDetail(projectId))
+      setExistingModels(projectSchema.models)
     } catch (error) {
       notify.error(error)
     } finally {
-      hasLoadedStatsRef.current = true
       setStatsLoading(false)
     }
   }, [projectId, projectSchema, setExistingModels])
@@ -139,24 +112,23 @@ function ProjectDetailsPageContent() {
   }
 
   const mapModels = useMemo<MapModel[]>(() => {
-    const names = mappedModels.map((m) => m.name)
-    return mappedModels.map((m) => {
-      const schemaModel = projectSchema?.models.find((s) => s.name === m.name)
-      const parent = schemaModel?.reference_model
-      return {
-        name: m.name,
-        parent,
-        records: m.counts,
-        attributes: schemaModel?.fields.length ?? 0,
-        description: schemaModel?.description,
-        idFormat:
-          (schemaModel?.inherit_reference_id && parent ? `{${parent}}_` : "") +
-          (schemaModel?.id_format ?? []).map((f) => `{${f}}`).join("_"),
-        color: tapeOf(names, m.name),
-        href: `/projects/${seg(projectId)}/models/${encodeURIComponent(m.name)}`,
-      }
-    })
-  }, [mappedModels, projectSchema, projectId])
+    const models = projectSchema?.models ?? []
+    const names = models.map((m) => m.name)
+    return models.map((m) => ({
+      name: m.name,
+      parent: m.reference_model,
+      records: stats?.[m.name]?.records ?? 0,
+      attributes: m.fields.length,
+      description: m.description,
+      idFormat:
+        (m.inherit_reference_id && m.reference_model ? `{${m.reference_model}}_` : "") +
+        (m.id_format ?? []).map((f) => `{${f}}`).join("_"),
+      color: tapeOf(names, m.name),
+      href: `/projects/${seg(projectId)}/models/${encodeURIComponent(m.name)}`,
+    }))
+  }, [stats, projectSchema, projectId])
+  const total = (kind: "records" | "protocols" | "images") =>
+    Object.values(stats ?? {}).reduce((sum, model) => sum + model[kind], 0)
 
   // Consume the `?action=new-model` deep link from QuickActions on other pages.
   useEffect(() => {
@@ -168,33 +140,27 @@ function ProjectDetailsPageContent() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, projectSchema])
 
-  if (statsLoading) {
+  // Only the first load blocks the page; later refreshes (after model create, etc.) update in place.
+  if (!stats) {
     return (
       <>
         <PageHeader breadcrumbs={[{ label: "Projects", href: "/projects" }, { label: projectSchema?.name || projectId }]} />
-        <div className="flex flex-col gap-6 p-4 lg:p-6">
-          <div className="space-y-2 border-b border-border pb-6">
-            <Skeleton className="h-8 w-64" />
-            <Skeleton className="h-4 w-96 max-w-full" />
+        {statsLoading ? (
+          <div className="flex flex-col gap-6 p-4 lg:p-6">
+            <div className="space-y-2 border-b border-border pb-6">
+              <Skeleton className="h-8 w-64" />
+              <Skeleton className="h-4 w-96 max-w-full" />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-24 w-full rounded-xl" />
+              ))}
+            </div>
+            <CardGridSkeleton count={3} />
           </div>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <Skeleton key={i} className="h-24 w-full rounded-xl" />
-            ))}
-          </div>
-          <CardGridSkeleton count={3} />
-        </div>
-      </>
-    )
-  }
-
-  if (!projectSchema) {
-    return (
-      <>
-        <PageHeader breadcrumbs={[{ label: "Projects", href: "/projects" }, { label: projectId }]} />
-        <div className="flex min-h-[60vh] items-center justify-center">
-          <p className="text-muted-foreground">Project not found</p>
-        </div>
+        ) : (
+          <LoadFailed what="this project" onRetry={loadProjectStats} className="m-4 lg:m-6" />
+        )}
       </>
     )
   }
@@ -257,9 +223,9 @@ function ProjectDetailsPageContent() {
                   {isArchived ? "Archived" : "Active"}
                 </Badge>
                 <span>
-                  {mappedModels.length} model{mappedModels.length === 1 ? "" : "s"} ·{" "}
-                  <span className="font-mono text-xs text-foreground">{totalRecords.toLocaleString()}</span> records ·{" "}
-                  {totalProtocols} protocols · {totalImages.toLocaleString()} images
+                  {mapModels.length} model{mapModels.length === 1 ? "" : "s"} ·{" "}
+                  <span className="font-mono text-xs text-foreground">{total("records").toLocaleString()}</span> records ·{" "}
+                  {total("protocols")} protocols · {total("images").toLocaleString()} images
                 </span>
               </div>
               {projectSchema.description && (
@@ -280,7 +246,7 @@ function ProjectDetailsPageContent() {
               </TabsList>
 
               <TabsContent value="overview">
-                {mappedModels.length > 0 ? (
+                {mapModels.length > 0 ? (
                   <div className="grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
                     <Panel title="Model map" hint="Hover to trace a lineage · click to pin · double-click to open">
                       <ModelMap models={mapModels} focus={hovered} onFocusChange={setHovered} />
@@ -288,7 +254,7 @@ function ProjectDetailsPageContent() {
                     <Panel title="Models" hint="records · attributes · files">
                       <ul>
                         {mapModels.map((m, i) => {
-                          const stats = mappedModels[i]
+                          const files = (stats[m.name]?.protocols ?? 0) + (stats[m.name]?.images ?? 0)
                           return (
                             <li key={m.name} className="border-b border-border last:border-0">
                               <Link
@@ -316,7 +282,7 @@ function ProjectDetailsPageContent() {
                                 <span className="ml-auto flex shrink-0 gap-4 text-xs whitespace-nowrap text-muted-foreground">
                                   <span><b className="font-mono font-semibold text-foreground">{m.records.toLocaleString()}</b> rec</span>
                                   <span className="hidden sm:inline"><b className="font-mono font-semibold text-foreground">{m.attributes}</b> attr</span>
-                                  <span className="hidden sm:inline"><b className="font-mono font-semibold text-foreground">{(stats.protocols + stats.images).toLocaleString()}</b> files</span>
+                                  <span className="hidden sm:inline"><b className="font-mono font-semibold text-foreground">{files.toLocaleString()}</b> files</span>
                                 </span>
                               </Link>
                             </li>
@@ -369,8 +335,8 @@ function ProjectDetailsPageContent() {
         open={showDeleteModal}
         onOpenChange={setShowDeleteModal}
         projectId={projectId}
-        modelCount={mappedModels.length}
-        recordCount={totalRecords}
+        modelCount={mapModels.length}
+        recordCount={total("records")}
         onConfirm={handleDeleteConfirm}
       />
     </>

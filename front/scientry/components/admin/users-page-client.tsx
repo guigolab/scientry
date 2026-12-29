@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from "react"
 import { PageHeader } from "@/components/page-header"
-import { Button, buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
@@ -14,24 +14,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
 import { Search, UserPlus, Edit, Trash2, ChevronLeft, ChevronRight } from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
 import { getUsers, deleteUser, type User } from "@/lib/api"
+import { DeleteDialog } from "@/components/modals/delete-dialog"
 import { UserFormModal } from "@/components/modals/user-form-modal"
 import { useRegisterShortcuts } from "@/components/keyboard-shortcuts-provider"
-import { EmptyState } from "@/components/empty-state"
+import { EmptyState, LoadFailed } from "@/components/empty-state"
 import { notify } from "@/lib/notify"
 import { formatRoleLabel } from "@/lib/permissions"
+import { usePermissions } from "@/hooks/use-permissions"
 import { TableSkeleton } from "@/components/skeletons/layout-skeletons"
 
 const LIMIT = 10
@@ -52,10 +44,12 @@ interface UsersPageClientProps {
 
 export function UsersPageClient({ initialUsers, initialTotal }: UsersPageClientProps) {
   const { user } = useAuth()
+  const { isAdmin, canManageUsers } = usePermissions()
   const searchInputRef = useRef<HTMLInputElement>(null)
   const [users, setUsers] = useState<User[]>(initialUsers)
   const [total, setTotal] = useState(initialTotal)
   const [loading, setLoading] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [searchInput, setSearchInput] = useState("")
   const [searchFilter, setSearchFilter] = useState("")
   const [currentPage, setCurrentPage] = useState(1)
@@ -67,15 +61,14 @@ export function UsersPageClient({ initialUsers, initialTotal }: UsersPageClientP
   const [reloadTick, setReloadTick] = useState(0)
   const requestIdRef = useRef(0)
 
+  const handleCreateClick = () => {
+    setEditingUser(null)
+    setUserFormOpen(true)
+  }
+
   useRegisterShortcuts({
     focusSearch: () => searchInputRef.current?.focus(),
-    createNew:
-      user?.role === "admin" || user?.role === "project_manager"
-        ? () => {
-            setEditingUser(null)
-            setUserFormOpen(true)
-          }
-        : undefined,
+    createNew: canManageUsers ? handleCreateClick : undefined,
     labels: {
       focusSearch: "Focus user search",
       createNew: "Add user",
@@ -118,8 +111,13 @@ export function UsersPageClient({ initialUsers, initialTotal }: UsersPageClientP
       if (requestId !== requestIdRef.current) return
       setUsers(response.data)
       setTotal(response.total)
+      setLoadFailed(false)
     } catch (error) {
-      if (requestId === requestIdRef.current) notify.error(error)
+      if (requestId !== requestIdRef.current) return
+      notify.error(error)
+      setUsers([])
+      setTotal(0)
+      setLoadFailed(true)
     } finally {
       if (requestId === requestIdRef.current) setLoading(false)
     }
@@ -138,28 +136,16 @@ export function UsersPageClient({ initialUsers, initialTotal }: UsersPageClientP
 
   const handleDeleteConfirm = async () => {
     if (!userToDelete) return
-
-    try {
-      await deleteUser(userToDelete)
-      setDeleteDialogOpen(false)
-      setUserToDelete(null)
-      setSearchInput("")
-      setSearchFilter("")
-      setCurrentPage(1)
-      skipNextLoadRef.current = false
-      setReloadTick((t) => t + 1)
-    } catch (error) {
-      notify.error(error)
-    }
+    await deleteUser(userToDelete)
+    setSearchInput("")
+    setSearchFilter("")
+    setCurrentPage(1)
+    skipNextLoadRef.current = false
+    setReloadTick((t) => t + 1)
   }
 
   const handleEditClick = (userData: User) => {
     setEditingUser(userData)
-    setUserFormOpen(true)
-  }
-
-  const handleCreateClick = () => {
-    setEditingUser(null)
     setUserFormOpen(true)
   }
 
@@ -172,41 +158,22 @@ export function UsersPageClient({ initialUsers, initialTotal }: UsersPageClientP
 
   const totalPages = Math.ceil(total / LIMIT)
 
-  // Permission checks
-  const canDelete = (targetUser: User) => {
-    // Only admins can delete
-    if (user?.role !== "admin") return false
-    // Admins cannot delete their own account
-    if (user.name === targetUser.name) return false
-    return true
-  }
-
-  const canEdit = (targetUser: User) => {
-    // Admins can edit all accounts
-    if (user?.role === "admin") return true
-    // Project managers can edit non-admin users
-    if (user?.role === "project_manager" && targetUser.role !== "admin") return true
-    return false
-  }
-
-  const canCreate = () => {
-    // Both admin and project_manager can create users
-    return user?.role === "admin" || user?.role === "project_manager"
-  }
+  // Only admins delete, and never their own account; project managers edit everybody but admins.
+  const canDelete = (targetUser: User) => isAdmin && user?.name !== targetUser.name
+  const canEdit = (targetUser: User) => isAdmin || targetUser.role !== "admin"
 
   if (!user) {
     return (
       <>
         <PageHeader title="User Management" />
         <div className="p-4 lg:p-6">
-          <TableSkeleton rows={8} />
+          <TableSkeleton />
         </div>
       </>
     )
   }
 
-  // Check if user has access to this page
-  if (user.role !== "admin" && user.role !== "project_manager") {
+  if (!canManageUsers) {
     return (
       <>
         <PageHeader title="User Management" />
@@ -227,12 +194,10 @@ export function UsersPageClient({ initialUsers, initialTotal }: UsersPageClientP
         title="User Management"
         description="Manage team members and permissions"
         actions={
-          canCreate() ? (
-            <Button size="sm" className="gap-2" onClick={handleCreateClick}>
-              <UserPlus className="size-4" />
-              Add User
-            </Button>
-          ) : undefined
+          <Button size="sm" className="gap-2" onClick={handleCreateClick}>
+            <UserPlus className="size-4" />
+            Add User
+          </Button>
         }
       />
 
@@ -252,7 +217,7 @@ export function UsersPageClient({ initialUsers, initialTotal }: UsersPageClientP
 
             {/* Users Table */}
             {loading ? (
-              <TableSkeleton rows={8} />
+              <TableSkeleton />
             ) : (
             <Card>
               <CardContent className="p-0">
@@ -269,7 +234,9 @@ export function UsersPageClient({ initialUsers, initialTotal }: UsersPageClientP
                     {users.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={4} className="p-0">
-                          {searchFilter ? (
+                          {loadFailed ? (
+                            <LoadFailed what="the users" onRetry={loadUsers} className="m-4" />
+                          ) : searchFilter ? (
                             <EmptyState
                               variant="no-results"
                               title="No users match your search"
@@ -342,9 +309,9 @@ export function UsersPageClient({ initialUsers, initialTotal }: UsersPageClientP
                                 disabled={!canDelete(userData)}
                                 title={
                                   !canDelete(userData)
-                                    ? user?.role !== "admin"
-                                      ? "Only admins can delete users"
-                                      : "You cannot delete your own account"
+                                    ? isAdmin
+                                      ? "You cannot delete your own account"
+                                      : "Only admins can delete users"
                                     : "Delete user"
                                 }
                               >
@@ -394,22 +361,17 @@ export function UsersPageClient({ initialUsers, initialTotal }: UsersPageClientP
             )}
 
             {/* Delete Confirmation Dialog */}
-            <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>Delete User</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    Are you sure you want to delete user <strong>{userToDelete}</strong>? This action cannot be undone.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
-                <AlertDialogFooter>
-                  <AlertDialogCancel>Cancel</AlertDialogCancel>
-                  <AlertDialogAction onClick={handleDeleteConfirm} className={buttonVariants({ variant: "destructive" })}>
-                    Delete
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
+            <DeleteDialog
+              open={deleteDialogOpen}
+              onOpenChange={setDeleteDialogOpen}
+              title="Delete user"
+              onConfirm={handleDeleteConfirm}
+            >
+              <p>
+                You are about to permanently delete the user{" "}
+                <span className="font-medium text-foreground">{userToDelete}</span>.
+              </p>
+            </DeleteDialog>
 
             {/* User Form Modal */}
             {userFormOpen && (

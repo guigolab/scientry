@@ -43,6 +43,21 @@ describeE2E("Phase 2: selected records, keyword search, project edit, password",
     await expect(page.getByRole("button", { name: `View ${tag}_keep` })).toBeVisible()
   })
 
+  test("deleting the only record of the last page shows the page before", async ({ page }) => {
+    await loginAs(page, "dataManager")
+    const tag = uniqueName("last")
+    await createRecords(page, [`${tag}_a`, `${tag}_b`, `${tag}_c`])
+
+    await page.goto(`${recordsUrl(`${tag}_`)}&limit=2&offset=2`)
+    const rows = page.getByRole("button", { name: `View ${tag}_` })
+    await expect(rows).toHaveCount(1)
+    await page.getByRole("checkbox", { name: `Select ${tag}_` }).click()
+    await page.getByRole("button", { name: "Delete", exact: true }).click()
+    await page.getByRole("alertdialog").getByRole("button", { name: "Delete 1" }).click()
+
+    await expect(rows).toHaveCount(2)
+  })
+
   test("a project manager edits the project description", async ({ page }) => {
     await loginAs(page, "projectManager")
     await page.goto(`/projects/${fixtures.projectId}`)

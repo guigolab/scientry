@@ -304,7 +304,7 @@ function NewProjectPageContent() {
                   <Info className="size-5 text-muted-foreground" />
                   <div>
                     <CardTitle>Project Information</CardTitle>
-                    <CardDescription>Enter the name and version of your project. The combination must be unique.</CardDescription>
+                    <CardDescription>Enter the name and version of your project. The combination must be unique. Spaces are removed.</CardDescription>
                   </div>
                 </div>
               </CardHeader>
@@ -436,6 +436,7 @@ function NewProjectPageContent() {
                                   size="icon"
                                   onClick={() => handleEditModel(index)}
                                   className="size-8"
+                                  aria-label={`Edit ${model.name}`}
                                 >
                                   <Pencil className="size-4" />
                                 </Button>
@@ -444,6 +445,7 @@ function NewProjectPageContent() {
                                   size="icon"
                                   onClick={() => setDeleteModelIndex(index)}
                                   className="size-8 text-destructive hover:text-destructive"
+                                  aria-label={`Delete ${model.name}`}
                                 >
                                   <Trash2 className="size-4" />
                                 </Button>

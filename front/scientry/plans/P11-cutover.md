@@ -36,12 +36,9 @@ Client browser calls stay same-origin `/api/*` (Next rewrite). Middleware / RSC 
 
 From `server/app.py`:
 
-- Dev (`FLASK_ENV=development` or unset): `JWT_COOKIE_SAMESITE=Lax`, `JWT_COOKIE_SECURE=False`.
-- Prod: `SameSite=None`, `Secure=True` (HTTPS Traefik).
+- `SameSite=Lax` always; `Secure` only in production (`FLASK_ENV=production`, HTTPS Traefik).
 
-Because the UI proxies `/api` same-origin, Lax is sufficient in dev; prod HTTPS + Secure matches Traefik TLS.
-
-Dev CORS also allows `localhost:3000` (Next) in addition to Vite `:5173`.
+Because the UI and `/api` share one address, Lax is enough and the server needs no CORS.
 
 ### `basePath` / `BASE_PATH`
 

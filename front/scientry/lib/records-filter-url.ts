@@ -1,7 +1,4 @@
-import {
-  splitFieldOperator,
-  type KnownFilterOperator,
-} from "@/lib/filter-operators"
+import { splitFieldOperator } from "@/lib/filter-operators"
 
 export interface FilterState {
   operator: string
@@ -97,6 +94,11 @@ export function parseRecordsSearchParams(sp: URLSearchParams): RecordsUrlState {
   }
 }
 
+/** The ends of a date filter. One with a single end looks like the rule of a number in the address. */
+export function dateRange({ operator, value }: FilterState): { gte?: string; lte?: string } {
+  return isRangeValue(value) ? value : { [operator]: String(value) }
+}
+
 /** Build API/query params from active filter UI state (no pagination/sort). */
 export function filtersToApiParams(
   activeFilters: Record<string, FilterState>
@@ -109,8 +111,8 @@ export function filtersToApiParams(
       return
     }
     if (filter.operator === "range" && isRangeValue(filter.value)) {
-      params[`${key}__gte`] = filter.value.gte
-      params[`${key}__lte`] = filter.value.lte
+      if (filter.value.gte) params[`${key}__gte`] = filter.value.gte
+      if (filter.value.lte) params[`${key}__lte`] = filter.value.lte
       return
     }
     if (
@@ -135,8 +137,6 @@ export function buildRecordsSearchParams(state: {
   sortOrder: "asc" | "desc" | null
   limit: number
   offset: number
-  /** Preserve deep-link actions only when explicitly re-emitting them. */
-  action?: string | null
 }): URLSearchParams {
   const params = new URLSearchParams()
 
@@ -153,7 +153,6 @@ export function buildRecordsSearchParams(state: {
 
   if (state.limit !== 50) params.set("limit", String(state.limit))
   if (state.offset > 0) params.set("offset", String(state.offset))
-  if (state.action) params.set("action", state.action)
 
   return params
 }
@@ -173,5 +172,3 @@ function isRangeValue(value: unknown): value is { gte: string; lte: string } {
     typeof (value as { lte: unknown }).lte === "string"
   )
 }
-
-export type { KnownFilterOperator }

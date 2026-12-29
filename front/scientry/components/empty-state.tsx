@@ -1,11 +1,11 @@
 "use client"
 
 import type { LucideIcon } from "lucide-react"
-import { Database, FilterX, ShieldAlert } from "lucide-react"
+import { AlertTriangle, Database, FilterX, ShieldAlert } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
-export type EmptyStateVariant = "no-data" | "no-results" | "no-permission"
+export type EmptyStateVariant = "no-data" | "no-results" | "no-permission" | "failed"
 
 type EmptyStateAction = {
   label: string
@@ -29,6 +29,11 @@ const VARIANT_DEFAULTS: Record<
   },
   "no-permission": {
     icon: ShieldAlert,
+    toneClass: "border-destructive/30 bg-destructive/5",
+    iconWrapClass: "bg-destructive/10 text-destructive",
+  },
+  failed: {
+    icon: AlertTriangle,
     toneClass: "border-destructive/30 bg-destructive/5",
     iconWrapClass: "bg-destructive/10 text-destructive",
   },
@@ -107,5 +112,18 @@ export function EmptyState({
         </div>
       )}
     </div>
+  )
+}
+
+/** A list that could not be loaded must not look like an empty one. */
+export function LoadFailed({ what, onRetry, className }: { what: string; onRetry: () => void; className?: string }) {
+  return (
+    <EmptyState
+      variant="failed"
+      title={`Couldn't load ${what}`}
+      description="The request failed, so nothing can be shown here right now."
+      primaryAction={{ label: "Try again", onClick: onRetry }}
+      className={className}
+    />
   )
 }

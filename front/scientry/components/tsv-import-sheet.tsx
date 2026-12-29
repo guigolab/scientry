@@ -31,12 +31,13 @@ import {
   Monitor,
   Wand2,
 } from "lucide-react"
-import { readTsvHeader, autoMatchColumns, analyzeHeader } from "@/lib/tsv-utils"
+import { readTsvHeader, autoMatchColumns, analyzeHeader, parseImportResult, tsvValues } from "@/lib/tsv-utils"
 import { uploadRecordsTsv } from "@/lib/api"
+import { toMultiValues } from "@/lib/multi-value"
 import { notify } from "@/lib/notify"
 import { cn } from "@/lib/utils"
 import type { ResearchModel } from "@/types"
-import { useBreakpoints } from "@/hooks/use-breakpoints"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { EmptyState } from "@/components/empty-state"
 
 interface TsvImportSheetProps {
@@ -57,22 +58,10 @@ const NONE_VALUE = "__none__"
 const SAMPLE_BYTES = 65536
 const SAMPLE_ROWS = 25
 
-interface ParsedResult {
-  created: number | null
-  skipped: number | null
-  updated: number | null
-}
-
-function parseResultMessage(message: string): ParsedResult {
-  const match = message.match(/Created:\s*(\d+),\s*Skipped:\s*(\d+),\s*Updated:\s*(\d+)/i)
-  if (!match) return { created: null, skipped: null, updated: null }
-  return { created: Number(match[1]), skipped: Number(match[2]), updated: Number(match[3]) }
-}
-
 async function sampleDataRows(file: File): Promise<string[][]> {
   const text = await file.slice(0, SAMPLE_BYTES).text()
   const lines = text.split("\n").filter((line) => line.length > 0)
-  return lines.slice(1, 1 + SAMPLE_ROWS).map((line) => line.replace(/\r$/, "").split("\t"))
+  return lines.slice(1, 1 + SAMPLE_ROWS).map(tsvValues)
 }
 
 /**
@@ -89,7 +78,7 @@ export function TsvImportSheet({
   refModel,
   onSuccess,
 }: TsvImportSheetProps) {
-  const { isPhone } = useBreakpoints()
+  const isPhone = useIsMobile()
   const hasReference = Boolean(refModel)
   const steps = useMemo<StepId[]>(
     () =>
@@ -188,7 +177,8 @@ export function TsvImportSheet({
           if (values.length === 0) return
 
           if (field.type === "select" && field.choices && field.choices.length > 0) {
-            const invalid = Array.from(new Set(values.filter((v) => !field.choices!.includes(v))))
+            const single = field.multi ? values.flatMap(toMultiValues) : values
+            const invalid = Array.from(new Set(single.filter((v) => !field.choices!.includes(v))))
             if (invalid.length > 0) {
               warnings.push(
                 `"${field.key}": sample values not in allowed choices (${invalid.slice(0, 3).join(", ")})`
@@ -264,7 +254,7 @@ export function TsvImportSheet({
   }
 
   const currentStepId = steps[stepIndex]
-  const resultSummary = result ? parseResultMessage(result) : null
+  const resultSummary = result ? parseImportResult(result) : null
 
   return (
     <Sheet open={open} onOpenChange={(next) => (!next ? handleClose() : onOpenChange(next))}>
@@ -332,7 +322,7 @@ export function TsvImportSheet({
             <div className="flex flex-col items-center gap-4 py-6 text-center">
               <CheckCircle2 className="size-10 text-emerald-500" />
               <h3 className="text-lg font-semibold">Import complete</h3>
-              {resultSummary && resultSummary.created !== null ? (
+              {resultSummary ? (
                 <div className="grid grid-cols-3 gap-3 w-full">
                   <div className="rounded-lg border p-3">
                     <p className="text-2xl font-semibold text-emerald-600">{resultSummary.created}</p>
@@ -346,6 +336,12 @@ export function TsvImportSheet({
                     <p className="text-2xl font-semibold text-blue-600">{resultSummary.updated}</p>
                     <p className="text-xs text-muted-foreground">Updated</p>
                   </div>
+                  {resultSummary.repeated > 0 && (
+                    <p className="col-span-3 text-sm text-muted-foreground">
+                      {resultSummary.repeated} row{resultSummary.repeated !== 1 ? "s" : ""} ignored: the same record id
+                      already came earlier in the file.
+                    </p>
+                  )}
                 </div>
               ) : (
                 <p className="text-sm text-muted-foreground">{result}</p>
@@ -458,7 +454,7 @@ export function TsvImportSheet({
                                 }))
                               }
                             >
-                              <SelectTrigger className={cn("w-full", unmapped && "border-destructive")}>
+                              <SelectTrigger className={cn("w-full", unmapped && "border-destructive")} aria-label={`TSV column for ${field.key}`}>
                                 <SelectValue placeholder="Select TSV column" />
                               </SelectTrigger>
                               <SelectContent>

@@ -1,3 +1,4 @@
+import { safeDecode } from "@/lib/url"
 import { cookies as getCookies } from "next/headers"
 import { notFound } from "next/navigation"
 import { getProject, getProjectSchema } from "@/lib/api"
@@ -21,7 +22,7 @@ export default async function ProjectIdLayout({
   children: React.ReactNode
   params: Promise<{ projectId: string }>
 }) {
-  const { projectId } = await params
+  const projectId = safeDecode((await params).projectId)
   const cookieStore = await getCookies()
   const cookieHeader = cookieStore.toString()
 

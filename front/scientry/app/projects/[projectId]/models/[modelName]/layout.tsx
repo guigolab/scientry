@@ -13,7 +13,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Info, Database, FileText, Image, Edit, Trash2, ChevronRight, MoreHorizontal } from "lucide-react"
 import { updateModel, deleteModel } from "@/lib/api"
 import {
@@ -29,7 +28,7 @@ import { ModelFormStoreProvider, useModelFormStore } from "@/stores/model-form-s
 import { ModelDeleteModal } from "@/components/modals/model-delete-modal"
 import Link from "next/link"
 import { cn } from "@/lib/utils"
-import { seg } from "@/lib/url"
+import { safeDecode, seg } from "@/lib/url"
 import { tapeOf } from "@/lib/tape"
 import { Tape } from "@/components/tape"
 
@@ -43,7 +42,7 @@ function ModelLayoutContent({ children }: ModelLayoutProps) {
   const params = useParams()
   const pathname = usePathname()
   const router = useRouter()
-  const modelName = params.modelName as string
+  const modelName = safeDecode(params.modelName as string)
   const {
     projectId,
     project,
@@ -56,12 +55,10 @@ function ModelLayoutContent({ children }: ModelLayoutProps) {
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const { open: openModelForm, setExistingModels } = useModelFormStore()
 
-  const decodedModelName = decodeURIComponent(modelName)
-
   // SWR (not local state) so protocols/images upload & delete flows can refresh these badges via
   // `mutate(modelStatsKey(...))` without needing a callback threaded down through the router.
-  const { data: modelStats, isLoading: statsLoading } = useSWR(
-    projectId ? modelStatsKey(projectId, decodedModelName) : null,
+  const { data: modelStats } = useSWR(
+    projectId ? modelStatsKey(projectId, modelName) : null,
     modelStatsFetcher
   )
   const totalProtocols = modelStats?.protocols || 0
@@ -69,20 +66,21 @@ function ModelLayoutContent({ children }: ModelLayoutProps) {
 
   // Shared with the model-detail page (`page.tsx`) via the same key, so navigating between a
   // model's tabs within one project reuses this cached response instead of re-fetching it.
-  const { data: projectLookup, mutate: mutateLookup, isLoading: lookupLoading } = useSWR(projectId ? projectLookupKey(projectId) : null, projectLookupFetcher)
-  // Edit mode (controlled vs override) depends on these counts, so don't open the form before they are known.
-  const countsLoading = statsLoading || lookupLoading
+  const { data: projectLookup, mutate: mutateLookup } = useSWR(projectId ? projectLookupKey(projectId) : null, projectLookupFetcher)
+  // The edit form (controlled or override) and the question before a delete depend on these counts: neither opens
+  // before they are known, also when loading them failed.
+  const countsUnknown = !modelStats || !projectLookup
 
   const currentModel = useMemo(() => {
     if (!projectSchema) return null
     return (
-      projectSchema.models.find((m) => m.name === decodedModelName) ||
+      projectSchema.models.find((m) => m.name === modelName) ||
       projectSchema.models.find(
-        (m) => m.name.toLowerCase() === decodedModelName.toLowerCase()
+        (m) => m.name.toLowerCase() === modelName.toLowerCase()
       ) ||
       null
     )
-  }, [projectSchema, decodedModelName])
+  }, [projectSchema, modelName])
 
   const totalRecords = (currentModel && projectLookup?.[currentModel.name]) || 0
 
@@ -92,25 +90,22 @@ function ModelLayoutContent({ children }: ModelLayoutProps) {
     }
   }, [projectSchema, setExistingModels])
 
-  // Model genuinely absent from the schema (not just "still loading") -> the not-found.tsx
-  // boundary for this segment, instead of an inline "not found" message.
-  if (!currentModel && projectSchema) {
+  // No such model in the project -> the not-found.tsx of the segment above.
+  if (!currentModel) {
     notFound()
   }
 
   const fields = currentModel?.fields || []
   const pathParts = pathname?.split("/").filter(Boolean) || []
-  const viewValue =
-    pathParts[pathParts.length - 1] === modelName
-      ? "details"
-      : pathParts[pathParts.length - 1] || "details"
+  // /projects/<project>/models/<model> has four parts, a view comes after them
+  const viewValue = pathParts.length > 4 ? pathParts[pathParts.length - 1] : "details"
 
   const projectPath = `/projects/${seg(projectId)}`
-  const modelPath = `${projectPath}/models/${encodeURIComponent(currentModel?.name || decodedModelName)}`
+  const modelPath = `${projectPath}/models/${encodeURIComponent(currentModel?.name || modelName)}`
   const breadcrumbItems: Array<{ label: string; href?: string }> = [
     { label: "Projects", href: "/projects" },
     { label: project?.name || projectId, href: projectPath },
-    { label: currentModel?.name || decodedModelName, href: modelPath },
+    { label: currentModel?.name || modelName, href: modelPath },
   ]
 
   if (viewValue !== "details") {
@@ -143,13 +138,13 @@ function ModelLayoutContent({ children }: ModelLayoutProps) {
   }, [projectSchema, currentModel])
 
   const handleEdit = () => {
-    if (!currentModel || !projectSchema || countsLoading) return
+    if (!currentModel || !projectSchema || countsUnknown) return
     // Dependent models (others referencing this one) must also force controlled mode,
     // not just this model's own records/protocols/images.
     const hasDataLinked =
       totalRecords > 0 || totalProtocols > 0 || totalImages > 0 || dependentModels.length > 0
     openModelForm({
-      model: currentModel,
+      model: { ...currentModel, fields: currentModel.fields.map((f) => ({ ...f, storedKey: f.key })) },
       existingModels: projectSchema.models,
       projectId,
       hasDataLinked,
@@ -192,24 +187,6 @@ function ModelLayoutContent({ children }: ModelLayoutProps) {
     router.push(projectPath)
   }
 
-  // `!currentModel` here (with notFound() above already handling the "genuinely absent" case)
-  // just means projectSchema hasn't resolved yet. Counts load independently and fill in the tab badges.
-  if (!currentModel) {
-    return (
-      <>
-        <PageHeader breadcrumbs={breadcrumbItems} />
-        <div className="flex flex-col gap-6 p-4 lg:p-6">
-          <div className="space-y-2">
-            <Skeleton className="h-8 w-56" />
-            <Skeleton className="h-4 w-80 max-w-full" />
-          </div>
-          <Skeleton className="h-10 w-full max-w-md" />
-          <Skeleton className="h-96 w-full rounded-xl" />
-        </div>
-      </>
-    )
-  }
-
   const canEditModel = canEditProject
   const editLabel = isArchived ? ARCHIVED_REASON : undefined
 
@@ -221,7 +198,7 @@ function ModelLayoutContent({ children }: ModelLayoutProps) {
           <>
             <QuickActions
               projectId={projectId}
-              modelName={decodedModelName}
+              modelName={modelName}
               isArchived={isArchived}
             />
             {canEditModel && (
@@ -232,12 +209,12 @@ function ModelLayoutContent({ children }: ModelLayoutProps) {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem disabled={isArchived || countsLoading} onSelect={handleEdit} title={editLabel}>
+                  <DropdownMenuItem disabled={isArchived || countsUnknown} onSelect={handleEdit} title={editLabel}>
                     <Edit className="mr-2 size-4" />
                     Edit model
                   </DropdownMenuItem>
                   <DropdownMenuItem
-                    disabled={isArchived}
+                    disabled={isArchived || countsUnknown}
                     onSelect={handleDelete}
                     title={editLabel}
                     className="text-destructive focus:text-destructive"
@@ -288,8 +265,7 @@ function ModelLayoutContent({ children }: ModelLayoutProps) {
         <nav aria-label="Model sections" className="-mb-2 flex gap-1 overflow-x-auto border-b border-border [scrollbar-width:none]">
           {navigationOptions.map((opt) => {
             const Icon = opt.icon
-            const isActive =
-              viewValue === opt.value || (opt.value === "details" && viewValue === modelName)
+            const isActive = viewValue === opt.value
             const href = `${modelPath}${opt.value === "details" ? "" : `/${opt.value}`}`
 
             return (

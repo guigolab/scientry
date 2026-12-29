@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
 import {
   Sheet,
   SheetContent,
@@ -30,10 +30,10 @@ import {
 import { Plus, Trash2, Info, AlertTriangle, Loader2, Shield, Monitor } from "lucide-react"
 import type { ResearchModel, ResearchFilter } from "@/types"
 import { getRelatedModelsRecordCount } from "@/lib/api"
-import { distinctColumnValues } from "@/lib/tsv-utils"
+import { distinctColumnValues, readTsvHeader } from "@/lib/tsv-utils"
 import { notify } from "@/lib/notify"
 import { useModelFormStore } from "@/stores/model-form-store"
-import { useBreakpoints } from "@/hooks/use-breakpoints"
+import { useIsMobile } from "@/hooks/use-mobile"
 import { EmptyState } from "@/components/empty-state"
 import {
   cleanModelForSave,
@@ -78,7 +78,7 @@ export function ModelFormSidebar() {
     close,
     toggleOverride,
   } = useModelFormStore()
-  const { isPhone } = useBreakpoints()
+  const isPhone = useIsMobile()
 
   const [formData, setFormData] = useState<ResearchModel>(model || { ...initModel })
   const [submitting, setSubmitting] = useState(false)
@@ -188,15 +188,15 @@ export function ModelFormSidebar() {
 
   const handleDeleteAttribute = (index: number) => {
     if (isControlledMode) return
-    setFormData((prev) => ({
-      ...prev,
-      fields: prev.fields.filter((_, i) => i !== index),
-      id_format: prev.id_format.filter((key) => {
-        const deletedKey = prev.fields[index]?.key
-        return key !== deletedKey
-      }),
-    }))
+    setFormData((prev) => {
+      const fields = prev.fields.filter((_, i) => i !== index)
+      return { ...prev, fields, id_format: prev.id_format.filter((key) => fields.some((f) => f.key === key)) }
+    })
   }
+
+  // While a name is typed it can be the name of another attribute for a moment, and must not take over its tick. So
+  // each key renames from the name and the ticks before the typing, until something else changes the ticks.
+  const typing = useRef({ index: -1, key: "", from: [] as string[], to: [] as string[] })
 
   const handleAttributeChange = (index: number, field: Partial<ResearchFilter>) => {
     // In controlled mode only description may change
@@ -204,14 +204,19 @@ export function ModelFormSidebar() {
       const allowedKeys = Object.keys(field)
       if (allowedKeys.length !== 1 || allowedKeys[0] !== "description") return
     }
+    // Renaming a ticked identifier attribute must keep id_format pointing at it.
+    let renamed: string[] | undefined
+    if (field.key !== undefined) {
+      const last = typing.current
+      const goesOn = last.index === index && last.to === formData.id_format
+      const { key, from } = goesOn ? last : { key: formData.fields[index].key, from: formData.id_format }
+      renamed = renameIdFormatKey(from, key, field.key)
+      typing.current = { index, key, from, to: renamed }
+    }
     setFormData((prev) => {
       const updatedFields = [...prev.fields]
-      const oldKey = updatedFields[index].key
       updatedFields[index] = { ...updatedFields[index], ...field }
-      // Renaming a ticked identifier attribute must keep id_format pointing at it.
-      const id_format =
-        field.key === undefined ? prev.id_format : renameIdFormatKey(prev.id_format, oldKey, field.key)
-      return { ...prev, fields: updatedFields, id_format }
+      return { ...prev, fields: updatedFields, id_format: renamed ?? prev.id_format }
     })
   }
 
@@ -220,36 +225,22 @@ export function ModelFormSidebar() {
     const file = event.target.files?.[0]
     if (!file) return
 
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      const text = e.target?.result as string
-      const lines = text.split("\n")
-      if (lines.length > 0) {
-        const headers = lines[0].split("\t")
-        const newAttributes = headers.map((header) => ({
-          ...initAttribute,
-          key: header.trim(),
-          fromTSV: true,
-          tsvKey: header.trim(),
-        }))
-        setFormData((prev) => ({
-          ...prev,
-          fields: [...prev.fields, ...newAttributes],
-        }))
-      }
+    try {
+      const newAttributes = (await readTsvHeader(file)).map((key) => ({ ...initAttribute, key, tsvKey: key }))
+      setFormData((prev) => ({ ...prev, fields: [...prev.fields, ...newAttributes] }))
+    } catch (error) {
+      notify.error(error)
     }
-    reader.readAsText(file)
   }
 
   /** Fills a select attribute's options with the distinct values of the TSV column named like the attribute. */
-  const handleOptionsFromTsv = (index: number, file: File | undefined) => {
+  const handleOptionsFromTsv = async (index: number, file: File | undefined) => {
     const attr = formData.fields[index]
     if (!file || !attr) return
-    const reader = new FileReader()
-    reader.onload = (e) => {
+    try {
       const column = (attr.tsvKey || attr.key).trim()
       // shortcut: only the first 8 MB are scanned, which is plenty for the distinct values of a categorical column
-      const found = distinctColumnValues(String(e.target?.result ?? ""), column, Boolean(attr.multi))
+      const found = distinctColumnValues(await file.slice(0, 8 * 1024 * 1024).text(), column, Boolean(attr.multi))
       if (found.missing) notify.error(new Error(`The file has no column named "${column}": rename the attribute like the column first`))
       else if (found.tooMany) notify.error(new Error(`"${column}" has more than 200 distinct values: it looks like free text, not a list of options`))
       else if (found.values.length === 0) notify.error(new Error(`"${column}" has no values to use as options`))
@@ -260,8 +251,9 @@ export function ModelFormSidebar() {
             (found.withComma ? ` (${found.withComma} cells with a comma were skipped: tick "Allow multiple selections" if they hold several values)` : "")
         )
       }
+    } catch (error) {
+      notify.error(error)
     }
-    reader.readAsText(file.slice(0, 8 * 1024 * 1024))
   }
 
   const toggleIdFormat = (key: string) => {
@@ -309,7 +301,7 @@ export function ModelFormSidebar() {
             className="mt-8 border-0 bg-transparent"
           />
         ) : (
-        <div className="space-y-6 mt-6">
+        <div className="space-y-6 mt-6 px-4">
           {showModeToggle && (
             <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
               <div className="flex items-center gap-2 text-sm">
@@ -525,6 +517,11 @@ export function ModelFormSidebar() {
                         {errors.fields[index]?.key && (
                           <small className="text-destructive">{errors.fields[index].key}</small>
                         )}
+                        {attr.storedKey && attr.key.trim() !== attr.storedKey && !errors.fields[index]?.key && (
+                          <small className="text-amber-700 dark:text-amber-300">
+                            Saving moves the values stored under &quot;{attr.storedKey}&quot; to the new name.
+                          </small>
+                        )}
                         {errors.fields[index]?.keyWarning && (
                           <small className="text-amber-700 dark:text-amber-300">{errors.fields[index].keyWarning}</small>
                         )}
@@ -543,7 +540,7 @@ export function ModelFormSidebar() {
                               })
                             }
                           >
-                            <SelectTrigger>
+                            <SelectTrigger aria-label={`Type of ${attr.key || "the attribute"}`}>
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
@@ -615,7 +612,7 @@ export function ModelFormSidebar() {
                                     accept=".tsv,.txt"
                                     className="hidden"
                                     onChange={(e) => {
-                                      handleOptionsFromTsv(index, e.target.files?.[0])
+                                      void handleOptionsFromTsv(index, e.target.files?.[0])
                                       e.target.value = ""
                                     }}
                                   />

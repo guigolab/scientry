@@ -99,7 +99,7 @@ const sections: DocSection[] = [
     icon: Upload,
     body: (
       <ul className="list-disc space-y-1.5 pl-5">
-        <li>Open a model&apos;s records page and choose &ldquo;Import TSV&rdquo;.</li>
+        <li>Open a model&apos;s records page and choose &ldquo;Import&rdquo;.</li>
         <li>Upload a TSV file containing rows for that model.</li>
         <li>Map each TSV column to the corresponding model field.</li>
         <li>
@@ -108,8 +108,8 @@ const sections: DocSection[] = [
         </li>
         <li>
           Choose how to handle rows that match existing records &mdash; skip them, or update
-          them in place &mdash; then run the import. The system validates and reports errors per
-          row.
+          them in place &mdash; then run the import. The first wrong row stops it, and the message names
+          the row. The rows before it are saved.
         </li>
       </ul>
     ),
@@ -122,7 +122,7 @@ const sections: DocSection[] = [
       <ol className="list-decimal space-y-1.5 pl-5">
         <li>Select a project from the dashboard.</li>
         <li>Open a model and go to its records or field-distribution charts.</li>
-        <li>Choose a chart type (e.g. line, bar, doughnut) appropriate to the field.</li>
+        <li>Choose a chart type: bars, a pie or a doughnut. A date is always a monthly trend.</li>
         <li>Pick the field(s) to visualize and, optionally, respect the active record filters.</li>
         <li>Generate the chart and export it as a PNG for reports or presentations.</li>
       </ol>

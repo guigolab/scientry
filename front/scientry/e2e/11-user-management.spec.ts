@@ -1,5 +1,11 @@
-import { expect, test } from "@playwright/test"
+import { expect, type Page, test } from "@playwright/test"
 import { creds, describeE2E, fixtures, loginAs, skipOrFail, uniqueName } from "./helpers"
+
+/** The list shows ten users, the newest first: only the search finds an older one for sure. */
+async function findUser(page: Page, name: string) {
+  await page.goto("/admin/users")
+  await page.getByPlaceholder("Search by name...").fill(name)
+}
 
 describeE2E("User management as project manager", () => {
   test("PM can create a data manager (and is not offered admin)", async ({ page }) => {
@@ -28,7 +34,7 @@ describeE2E("User management as project manager", () => {
     const row = (p: typeof page) => p.getByRole("row", { name: new RegExp(fixtures.targetUser) })
 
     await loginAs(page, "projectManager")
-    await page.goto("/admin/users")
+    await findUser(page, fixtures.targetUser)
     await page.getByRole("button", { name: `Edit user ${fixtures.targetUser}` }).click()
     const dialog = page.getByRole("dialog")
     // The PM only sees their own project; toggle it off and on to make the form dirty, then save.
@@ -42,7 +48,7 @@ describeE2E("User management as project manager", () => {
     // The admin view must still list the project the PM could not see.
     await page.context().clearCookies()
     await loginAs(page, "admin")
-    await page.goto("/admin/users")
+    await findUser(page, fixtures.targetUser)
     await expect(row(page)).toContainText(fixtures.otherProjectId)
     await expect(row(page)).toContainText(fixtures.projectId)
   })
@@ -50,7 +56,7 @@ describeE2E("User management as project manager", () => {
   test("PM sees a data manager's role selected when editing them", async ({ page }) => {
     skipOrFail(!creds.dataManager.name, "Set E2E_DM_USER")
     await loginAs(page, "projectManager")
-    await page.goto("/admin/users")
+    await findUser(page, creds.dataManager.name)
     await page.getByRole("button", { name: `Edit user ${creds.dataManager.name}`, exact: true }).click()
     await expect(page.getByRole("dialog").getByRole("radio", { name: /data manager/i })).toBeChecked()
   })

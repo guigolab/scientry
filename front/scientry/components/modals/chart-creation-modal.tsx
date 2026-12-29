@@ -121,7 +121,7 @@ export function ChartCreationModal({
           <div className="space-y-2">
             <Label>Target field</Label>
             <Select value={selectedField} onValueChange={setSelectedField}>
-              <SelectTrigger>
+              <SelectTrigger aria-label="Target field">
                 <SelectValue placeholder="Select a field" />
               </SelectTrigger>
               <SelectContent>
@@ -142,7 +142,7 @@ export function ChartCreationModal({
               </p>
             ) : (
               <Select value={chartType} onValueChange={(v) => setChartType(v as AdHocChartType)}>
-                <SelectTrigger>
+                <SelectTrigger aria-label="Chart type">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

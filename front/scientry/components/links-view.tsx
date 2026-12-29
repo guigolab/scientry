@@ -1,8 +1,8 @@
 /* eslint-disable @next/next/no-img-element */
 "use client"
 
-import { seg } from "@/lib/url"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { safeDecode, seg } from "@/lib/url"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { mutate } from "swr"
 import { Card, CardContent, CardFooter } from "@/components/ui/card"
@@ -53,11 +53,12 @@ import {
   type LinkType,
 } from "@/lib/api"
 import { modelStatsKey } from "@/lib/swr-config"
+import { lastPageOffset } from "@/lib/utils"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { notify } from "@/lib/notify"
 import { useProject } from "@/contexts/project-context"
 import { Gated } from "@/components/gated"
-import { EmptyState } from "@/components/empty-state"
+import { EmptyState, LoadFailed } from "@/components/empty-state"
 import { resolveUrl } from "@/lib/api-client"
 import { useRegisterShortcuts } from "@/components/keyboard-shortcuts-provider"
 
@@ -99,16 +100,17 @@ interface LinksViewProps {
 export function LinksView({ type }: LinksViewProps) {
   const params = useParams()
   const router = useRouter()
-  const modelName = decodeURIComponent(params.modelName as string)
+  const modelName = safeDecode(params.modelName as string)
   const { projectId, isArchived, canEditData } = useProject()
   const searchInputRef = useRef<HTMLInputElement>(null)
 
+  const goUpload = () => {
+    router.push(`/projects/${seg(projectId)}/models/${seg(modelName)}/upload/${type}`)
+  }
+
   useRegisterShortcuts({
     focusSearch: () => searchInputRef.current?.focus(),
-    createNew:
-      canEditData && !isArchived
-        ? () => router.push(`/projects/${seg(projectId)}/models/${seg(modelName)}/upload/${type}`)
-        : undefined,
+    createNew: canEditData && !isArchived ? goUpload : undefined,
     labels: {
       focusSearch: `Focus ${type} search`,
       createNew: `Upload ${type === "images" ? "image" : "protocol"}`,
@@ -120,6 +122,7 @@ export function LinksView({ type }: LinksViewProps) {
   const [links, setLinks] = useState<FileModelLink[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [search, setSearch] = useState("")
   const debouncedSearch = useDebouncedValue(search, 400)
   const [offset, setOffset] = useState(0)
@@ -132,8 +135,11 @@ export function LinksView({ type }: LinksViewProps) {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
+  const fetchIdRef = useRef(0)
   const fetchLinks = useCallback(async () => {
     if (!projectId || !modelName) return
+    // Responses for superseded searches/pages must not overwrite newer results.
+    const fetchId = ++fetchIdRef.current
     try {
       setLoading(true)
       const data = await getModelLinks(projectId, modelName, {
@@ -142,14 +148,22 @@ export function LinksView({ type }: LinksViewProps) {
         offset,
         limit,
       })
+      if (fetchId !== fetchIdRef.current) return
+      if (!data.data?.length && offset > 0 && data.total > 0) {
+        setOffset(lastPageOffset(data.total, limit))
+        return
+      }
       setLinks(data.data || [])
       setTotal(data.total || 0)
+      setLoadFailed(false)
     } catch (error) {
+      if (fetchId !== fetchIdRef.current) return
       notify.error(error)
       setLinks([])
       setTotal(0)
+      setLoadFailed(true)
     } finally {
-      setLoading(false)
+      if (fetchId === fetchIdRef.current) setLoading(false)
     }
   }, [projectId, modelName, type, debouncedSearch, offset, limit])
 
@@ -221,26 +235,6 @@ export function LinksView({ type }: LinksViewProps) {
     setOffset(0)
   }
 
-  const goUpload = () => {
-    router.push(`/projects/${seg(projectId)}/models/${seg(modelName)}/upload/${type}`)
-  }
-
-  const emptyState = useMemo(() => {
-    if (debouncedSearch) {
-      return {
-        title: "No results found",
-        description: `No ${type} match your search "${debouncedSearch}".`,
-      }
-    }
-    return {
-      title: `No ${type} yet`,
-      description:
-        type === "images"
-          ? "Start adding images to your model to visualize your data."
-          : "Add protocols to document your research methods and procedures.",
-    }
-  }, [debouncedSearch, type])
-
   return (
     <div className="space-y-6">
       <Card className="p-4">
@@ -285,7 +279,9 @@ export function LinksView({ type }: LinksViewProps) {
             <Loader2 className="size-6 animate-spin text-muted-foreground" />
           </div>
         ) : links.length === 0 ? (
-          debouncedSearch ? (
+          loadFailed ? (
+            <LoadFailed what={`the ${type}`} onRetry={fetchLinks} />
+          ) : debouncedSearch ? (
             <EmptyState
               variant="no-results"
               icon={type === "images" ? ImageIcon : FileText}
@@ -306,10 +302,14 @@ export function LinksView({ type }: LinksViewProps) {
             <EmptyState
               variant="no-data"
               icon={type === "images" ? ImageIcon : FileText}
-              title={emptyState.title}
-              description={emptyState.description}
+              title={`No ${type} yet`}
+              description={
+                type === "images"
+                  ? "Start adding images to your model to visualize your data."
+                  : "Add protocols to document your research methods and procedures."
+              }
               primaryAction={
-                canEditData && !isArchived
+                !isArchived
                   ? {
                       label: `Upload your first ${type === "images" ? "image" : "protocol"}`,
                       onClick: goUpload,
@@ -330,6 +330,7 @@ export function LinksView({ type }: LinksViewProps) {
                       type="button"
                       onClick={() => previewable && setPreviewLink(link)}
                       disabled={!previewable}
+                      aria-label={`Preview ${link.name}`}
                       className="group relative aspect-video w-full bg-muted flex items-center justify-center overflow-hidden disabled:cursor-default"
                     >
                       {type === "images" ? (
@@ -407,7 +408,7 @@ export function LinksView({ type }: LinksViewProps) {
                 <div className="flex items-center gap-2">
                   <span className="text-sm text-muted-foreground whitespace-nowrap">Per page</span>
                   <Select value={String(limit)} onValueChange={handlePageSizeChange}>
-                    <SelectTrigger className="w-20">
+                    <SelectTrigger className="w-20" aria-label="Per page">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>

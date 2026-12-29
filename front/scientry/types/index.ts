@@ -12,7 +12,7 @@ export type Action =
   | "upload"
   | "download"
 
-export type DocumentType = "project" | "model" | "record" | "file_link"
+export type DocumentType = "project" | "model" | "record" | "file_link" | "user"
 
 export type LinkType = "images" | "protocols" | "analysis"
 
@@ -32,8 +32,10 @@ export interface ResearchFilter {
   key: string
   required: boolean
   value?: string
-  fromTSV?: boolean
+  /** Form only: the TSV column this attribute was made from. */
   tsvKey?: string
+  /** Form only: the key under which the server has this attribute. Not set for a new one. */
+  storedKey?: string
 }
 
 export interface ResearchModel {
@@ -43,6 +45,8 @@ export interface ResearchModel {
   inherit_reference_id?: boolean
   fields: ResearchFilter[]
   id_format: string[]
+  /** Only sent with an update: old key -> new key of renamed attributes, so that the server moves their stored values. */
+  renamed_fields?: Record<string, string>
 }
 
 /** Edit/create mode for the model form sidebar (mirrors Vue ModelFormMode). */
@@ -88,28 +92,13 @@ export interface AuditLog {
   action: Action | string
   document_type: DocumentType | string
   document_id: string
-  project_id: string
+  /** Not set for changes to a user. */
+  project_id?: string
   timestamp: { $date: string } | string
   previous_object?: Record<string, unknown>
   new_object?: Record<string, unknown>
   changes?: Record<string, unknown>
   metadata?: Record<string, unknown>
-}
-
-/** Presentation shape for project cards (mapped from ProjectSchema at call sites). */
-export interface ProjectCardData {
-  id: string
-  name: string
-  description: string
-  status: "active" | "completed" | "archived" | "on-hold" | "review"
-  lead: string
-  members: string[]
-  models: number
-  records: number
-  createdAt: string | { $date: string } | undefined
-  updatedAt: string
-  tags: string[]
-  createdBy?: string
 }
 
 export interface ProjectsResponse {

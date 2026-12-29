@@ -7,6 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Search, Check, ChevronDown, Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { fetchProjects } from "@/lib/api"
+import { notify } from "@/lib/notify"
 import { useAuth } from "@/contexts/auth-context"
 
 interface ProjectSelectProps {
@@ -21,7 +22,6 @@ export function ProjectSelect({ value, onValueChange, placeholder = "Select proj
   const [searchQuery, setSearchQuery] = useState("")
   const [projects, setProjects] = useState<Array<{ project_id: string; name: string }>>([])
   const [loading, setLoading] = useState(false)
-  const inputRef = useRef<HTMLInputElement>(null)
   // Load once per user + membership list (so a refreshed identity reloads), not on every open (the list rarely changes within a session).
   const loadedForRef = useRef<string | null>(null)
 
@@ -60,7 +60,7 @@ export function ProjectSelect({ value, onValueChange, placeholder = "Select proj
         }
       } catch (error) {
         loadedForRef.current = null
-        console.error("Failed to load projects:", error)
+        notify.error(error)
       } finally {
         setLoading(false)
       }
@@ -86,6 +86,7 @@ export function ProjectSelect({ value, onValueChange, placeholder = "Select proj
         <Button
           variant="ghost"
           role="combobox"
+          aria-label="Open project"
           aria-expanded={open}
           className="h-auto w-full justify-between rounded-lg bg-sidebar-accent/60 px-3 py-2.5 text-sidebar-accent-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
         >
@@ -93,13 +94,12 @@ export function ProjectSelect({ value, onValueChange, placeholder = "Select proj
           <ChevronDown className="ml-2 h-4 w-4 shrink-0 opacity-60" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-[200px] p-0" align="start">
+      <PopoverContent className="w-[var(--radix-popover-trigger-width)] min-w-[200px] p-0" align="start" aria-label="Projects">
         <div className="flex flex-col">
           {/* Search Input */}
           <div className="flex items-center border-b px-3">
             <Search className="mr-2 h-4 w-4 shrink-0 opacity-50" />
             <Input
-              ref={inputRef}
               placeholder="Search project..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}

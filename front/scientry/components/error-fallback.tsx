@@ -5,6 +5,7 @@ import Link from "next/link"
 import { AlertTriangle, RotateCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { forgetFailedAnswers } from "@/lib/swr-config"
 
 interface ErrorFallbackProps {
   error: Error & { digest?: string }
@@ -50,7 +51,13 @@ export function ErrorFallback({
             )}
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            <Button onClick={reset} variant="default">
+            <Button
+              onClick={() => {
+                forgetFailedAnswers()
+                reset()
+              }}
+              variant="default"
+            >
               <RotateCcw className="mr-2 size-4" />
               Try again
             </Button>

@@ -1,8 +1,8 @@
 "use client"
 
 interface AuditDiffProps {
-  previous: Record<string, any> | null
-  current: Record<string, any> | null
+  previous?: Record<string, any>
+  current?: Record<string, any>
 }
 
 interface DiffValue {
@@ -44,7 +44,7 @@ export function AuditDiff({ previous, current }: AuditDiffProps) {
     }
   })
 
-  if (!previous && !current) {
+  if (Object.keys(diff).length === 0) {
     return (
       <div className="text-center py-8 text-muted-foreground">
         <p>No changes to display</p>

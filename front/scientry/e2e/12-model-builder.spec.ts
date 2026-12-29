@@ -82,6 +82,43 @@ describeE2E("Model builder", () => {
     await expect(sheet.getByRole("button", { name: /create model/i })).toBeDisabled()
   })
 
+  test("the identifier stays on its attribute while a name is typed", async ({ page }) => {
+    await loginAs(page, "admin")
+    const sheet = await openNewModelForm(page)
+    const name = (index: number) => sheet.getByLabel("Attribute Name").nth(index)
+    const tick = (key: string) => sheet.getByRole("checkbox", { name: key, exact: true })
+    const add = () => sheet.getByRole("button", { name: "Add", exact: true }).click()
+
+    await add()
+    await name(0).fill("sample")
+    await tick("sample").click()
+    await add()
+    await name(1).pressSequentially("sample_type") // called "sample" too for a moment
+    await expect(tick("sample")).toBeChecked()
+    await expect(tick("sample_type")).not.toBeChecked()
+
+    // the other way round: the ticked one gets the name of the other for a moment
+    await tick("sample").click()
+    await tick("sample_type").click()
+    await name(1).press("End")
+    for (let i = 0; i < "_type".length; i++) await name(1).press("Backspace")
+    await name(1).pressSequentially("Kind")
+    await expect(tick("sampleKind")).toBeChecked()
+    await expect(tick("sample")).not.toBeChecked()
+
+    // unticked while the name keeps the focus, as a tablet may do
+    await tick("sampleKind").dispatchEvent("click")
+    await name(1).pressSequentially("s")
+    await expect(tick("sampleKinds")).not.toBeChecked()
+
+    // a second "sample" that is deleted again
+    await tick("sample").click()
+    await add()
+    await name(2).pressSequentially("sample")
+    await sheet.getByRole("button", { name: "Delete attribute 3" }).click()
+    await expect(tick("sample")).toBeChecked()
+  })
+
   test("select options accept Enter and model names accept spaces while typing", async ({ page }) => {
     await loginAs(page, "admin")
     const sheet = await openNewModelForm(page)

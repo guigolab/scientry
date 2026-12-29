@@ -12,6 +12,7 @@ import { createUser, updateUser, checkUserExists, fetchProjects, type User } fro
 import { useAuth } from "@/contexts/auth-context"
 import { notify } from "@/lib/notify"
 import { Checkbox } from "@/components/ui/checkbox"
+import { MIN_PASSWORD_LENGTH } from "@/components/modals/change-password-modal"
 import { mergeMemberships } from "@/lib/memberships"
 
 const ROLE_HINTS: Record<string, string> = {
@@ -45,7 +46,6 @@ export function UserFormModal({ open, onOpenChange, editingUser, onSuccess }: Us
   const [loading, setLoading] = useState(false)
   const [loadingProjects, setLoadingProjects] = useState(false)
   const [nameExists, setNameExists] = useState(false)
-  const [checkingName, setCheckingName] = useState(false)
   const [errors, setErrors] = useState<{ name?: string; password?: string }>({})
 
   const isEditing = !!editingUser
@@ -86,7 +86,6 @@ export function UserFormModal({ open, onOpenChange, editingUser, onSuccess }: Us
       })
     }
     setNameExists(false)
-    setCheckingName(false)
     setErrors({})
     void loadProjects()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- hydrate when dialog opens
@@ -97,7 +96,6 @@ export function UserFormModal({ open, onOpenChange, editingUser, onSuccess }: Us
     if (isEditing || !name) return
 
     try {
-      setCheckingName(true)
       const exists = await checkUserExists(name)
       setNameExists(exists)
       if (exists) {
@@ -106,8 +104,6 @@ export function UserFormModal({ open, onOpenChange, editingUser, onSuccess }: Us
     } catch (error) {
       // Non-fatal: fall back to server-side validation on submit rather than blocking the user.
       console.error("Failed to check username availability:", error)
-    } finally {
-      setCheckingName(false)
     }
   }
 
@@ -150,8 +146,9 @@ export function UserFormModal({ open, onOpenChange, editingUser, onSuccess }: Us
       newErrors.name = "User name already exists"
     }
 
-    if (!isEditing && !formData.password) {
-      newErrors.password = "Password is mandatory"
+    const password = formData.password ?? ""
+    if ((password || !isEditing) && password.length < MIN_PASSWORD_LENGTH) {
+      newErrors.password = `The password needs at least ${MIN_PASSWORD_LENGTH} characters`
     }
 
     setErrors(newErrors)
@@ -183,30 +180,19 @@ export function UserFormModal({ open, onOpenChange, editingUser, onSuccess }: Us
         // The server replaces the whole list: keep memberships this form does not show
         // (projects the PM does not manage, archived projects).
         projectsToAssign = mergeMemberships(editingUser.projects, formData.projects, availableProjects)
-        // Update user - only send role and projects
-        // Project managers cannot change role to admin
-        const roleToAssign = currentUser?.role === "project_manager" && formData.role === "admin"
-          ? editingUser.role
-          : formData.role
-
         await updateUser(editingUser.name, {
           name: editingUser.name,
-          role: roleToAssign,
+          role: formData.role,
           projects: projectsToAssign,
+          ...(formData.password && { password: formData.password }),
         })
         notify.success("User updated")
         // Editing your own account changes your role/projects: refresh the identity used for UI gating.
         if (editingUser.name === currentUser?.name) await checkAuth()
       } else {
         // Create user - send all fields including password
-        // Project managers cannot create admin users
-        const roleToAssign = currentUser?.role === "project_manager" && formData.role === "admin"
-          ? "researcher"
-          : formData.role
-
         await createUser({
           ...formData,
-          role: roleToAssign,
           projects: projectsToAssign,
         })
         notify.success("User created")
@@ -282,29 +268,25 @@ export function UserFormModal({ open, onOpenChange, editingUser, onSuccess }: Us
                     onBlur={handleNameBlur}
                     className={errors.name ? "border-destructive" : ""}
                   />
-                  {checkingName && (
-                    <p className="text-sm text-muted-foreground">Checking availability…</p>
-                  )}
                   {errors.name && <p className="text-sm text-destructive">{errors.name}</p>}
                 </div>
               )}
-              {!isEditing && (
-                <div className="space-y-2">
-                  <Label htmlFor="password">Password</Label>
-                  <Input
-                    id="password"
-                    type="password"
-                    placeholder="Enter password"
-                    value={formData.password}
-                    onChange={(e) => {
-                      setFormData((prev) => ({ ...prev, password: e.target.value }))
-                      setErrors((prev) => ({ ...prev, password: undefined }))
-                    }}
-                    className={errors.password ? "border-destructive" : ""}
-                  />
-                  {errors.password && <p className="text-sm text-destructive">{errors.password}</p>}
-                </div>
-              )}
+              <div className="space-y-2">
+                <Label htmlFor="password">{isEditing ? "New password" : "Password"}</Label>
+                <Input
+                  id="password"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={isEditing ? "Leave empty to keep the current one" : "Enter password"}
+                  value={formData.password}
+                  onChange={(e) => {
+                    setFormData((prev) => ({ ...prev, password: e.target.value }))
+                    setErrors((prev) => ({ ...prev, password: undefined }))
+                  }}
+                  className={errors.password ? "border-destructive" : ""}
+                />
+                {errors.password && <p className="text-sm text-destructive">{errors.password}</p>}
+              </div>
             </CardContent>
           </Card>
 

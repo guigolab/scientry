@@ -46,6 +46,7 @@ import {
   deleteRecords,
   deleteUser,
   downloadRecordsTsv,
+  downloadSelectedRecordsTsv,
   fetchProjects,
   getModelFieldStats,
   getProjectAuditLogs,
@@ -147,6 +148,8 @@ describe.skipIf(LIVE)("lib/api.ts contract (mocked apiFetch)", () => {
     // Removing the parent must be an explicit null on update; create never sends it.
     expect(JSON.parse(apiFetch.mock.calls.at(-1)?.[1].body)).toMatchObject({ reference_model: null, override: false })
     expect(JSON.parse(apiFetch.mock.calls[0]?.[1].body)).not.toHaveProperty("reference_model")
+    await updateModel("demo_1", "plate", { name: "plate", renamed_fields: { old: "new" } } as never, true)
+    expect(JSON.parse(apiFetch.mock.calls.at(-1)?.[1].body).renamed_fields).toEqual({ old: "new" })
     await deleteModel("demo_1", "plate")
     expect(apiFetch.mock.calls.at(-1)?.[0]).toBe(
       "/api/projects/demo_1/models/plate"
@@ -220,6 +223,20 @@ describe.skipIf(LIVE)("lib/api.ts contract (mocked apiFetch)", () => {
     // downloadRecordsTsv uses fetch/XHR-style download — assert it is exported
     // and callable signature remains stable for CI without a DOM.
     expect(typeof downloadRecordsTsv).toBe("function")
+  })
+
+  it("downloadSelectedRecordsTsv asks for the chosen records with all their columns", async () => {
+    const link = { click: vi.fn() }
+    vi.stubGlobal("document", { createElement: () => link, body: { appendChild: vi.fn(), removeChild: vi.fn() } })
+    apiFetch.mockResolvedValue("item_id\treference_id\tstage\tnote\n")
+    const model = { name: "plate", reference_model: "donor", fields: [{ key: "stage" }, { key: "note" }] }
+    await downloadSelectedRecordsTsv("demo_1", model as never, ["A1", "A2"])
+    vi.unstubAllGlobals()
+    expect(apiFetch.mock.calls[0][0]).toBe("/api/projects/demo_1/models/plate/records/export")
+    // the server reads `fields` as one text, names joined with commas
+    expect(JSON.parse(apiFetch.mock.calls[0][1].body)).toEqual({ item_ids: ["A1", "A2"], fields: "item_id,reference_id,stage,note", format: "tsv" })
+    expect(link).toMatchObject({ download: "plate_selected.tsv" })
+    expect(link.click).toHaveBeenCalled()
   })
 })
 

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState, useCallback, useRef } from "react"
+import { useEffect, useMemo, useState, useCallback, useRef, type UIEvent } from "react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -47,6 +47,7 @@ import {
 import { cn } from "@/lib/utils"
 import { notify } from "@/lib/notify"
 import { toMultiValues } from "@/lib/multi-value"
+import { payloadValue } from "@/lib/record-values"
 import { RecordDeleteModal } from "@/components/modals/record-delete-modal"
 
 interface EditableRecord extends ResearchRecord {
@@ -71,10 +72,6 @@ interface RecordsEditModalProps {
 const PAGE_SIZE = 50
 const SAVE_DEBOUNCE_MS = 500
 
-function isEmptyValue(value: unknown): boolean {
-  return value === "" || value === null || value === undefined || (Array.isArray(value) && value.length === 0)
-}
-
 /** Editable cell. Module-scope on purpose: defining it inside the modal remounted every input on each keystroke (focus loss). */
 function EditableCell({
   field,
@@ -84,7 +81,7 @@ function EditableCell({
 }: {
   field: ResearchFilter
   value: unknown
-  onChange: (value: unknown) => void
+  onChange: (value: string | string[]) => void
   label: string
 }) {
   const display = Array.isArray(value) ? value.join(", ") : value
@@ -94,13 +91,9 @@ function EditableCell({
     setLocalValue(display)
   }, [display])
 
-  const commit = (next: unknown) => {
+  const commit = (next: string) => {
     setLocalValue(next)
-    if (field.multi) {
-      onChange(String(next).split(",").map((v) => v.trim()).filter(Boolean))
-    } else {
-      onChange(next)
-    }
+    onChange(field.multi ? toMultiValues(next) : next)
   }
 
   if (field.type === "select" && field.choices && !field.multi) {
@@ -128,9 +121,7 @@ function EditableCell({
       aria-label={label}
       placeholder={field.multi ? "comma, separated" : undefined}
       value={(localValue as string | number) ?? ""}
-      onChange={(e) =>
-        commit(type === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)
-      }
+      onChange={(e) => commit(e.target.value)}
       className="h-8 border-0 focus-visible:ring-2 focus-visible:ring-primary"
     />
   )
@@ -166,7 +157,6 @@ export function RecordsEditModal({
 
   const fetchRecords = useCallback(
     async (append = false) => {
-      if (!currentModel) return
       if (append && loadingRef.current) return
 
       const requestId = ++requestIdRef.current
@@ -200,34 +190,24 @@ export function RecordsEditModal({
         }
       }
     },
-    [projectId, modelName, currentModel]
+    [projectId, modelName]
   )
 
   // Load records when modal opens
   useEffect(() => {
-    if (open && currentModel) {
-      nextOffsetRef.current = 0
-      setRecords([])
-      void fetchRecords(false)
-    }
-  }, [open, currentModel, fetchRecords])
+    if (!open) return
+    nextOffsetRef.current = 0
+    setRecords([])
+    void fetchRecords(false)
+  }, [open, fetchRecords])
 
   // Lazy loading on scroll
-  const handleScroll = useCallback(() => {
-    const el = tableContainerRef.current
-    if (!el || loadingRef.current || !hasMore) return
+  const handleScroll = ({ currentTarget: el }: UIEvent<HTMLDivElement>) => {
+    if (loadingRef.current || !hasMore) return
     if (el.scrollTop + el.clientHeight >= el.scrollHeight * 0.8) {
       void fetchRecords(true)
     }
-  }, [hasMore, fetchRecords])
-
-  useEffect(() => {
-    if (!open) return
-    const container = tableContainerRef.current
-    if (!container) return
-    container.addEventListener("scroll", handleScroll)
-    return () => container.removeEventListener("scroll", handleScroll)
-  }, [open, handleScroll, records.length])
+  }
 
   // One debounce timer per (record, field), keyed by item_id so inserts/deletes never shift them.
   const debounceTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
@@ -241,17 +221,8 @@ export function RecordsEditModal({
   const hasPending = (itemId: string) =>
     Array.from(pendingRef.current).some((k) => k.startsWith(`${itemId}\u0000`))
 
-  /** Cleared inputs are sent as null so the backend actually clears the field. */
-  const toPayloadValue = (field: ResearchFilter | undefined, value: unknown) => {
-    if (isEmptyValue(value)) return field?.multi ? [] : null
-    if (field?.type === "number" && !Array.isArray(value)) return Number(value)
-    return value
-  }
-
   const handleCellEdit = useCallback(
-    (itemId: string, fieldKey: string, newValue: unknown) => {
-      const field = currentModel.fields.find((f) => f.key === fieldKey)
-
+    (itemId: string, fieldKey: string, newValue: string | string[]) => {
       setRecords((prev) =>
         prev.map((r) => {
           if (r.item_id !== itemId || r[fieldKey] === newValue) return r
@@ -272,7 +243,7 @@ export function RecordsEditModal({
         patchRecord(itemId, { _isSaving: true })
         try {
           await updateRecord(projectId, modelName, itemId, {
-            [fieldKey]: toPayloadValue(field, newValue),
+            [fieldKey]: payloadValue(newValue),
           })
           pendingRef.current.delete(timerKey)
           patchRecord(itemId, { _isSaving: false, _isModified: hasPending(itemId), _hasError: false })
@@ -284,7 +255,7 @@ export function RecordsEditModal({
         }
       }, SAVE_DEBOUNCE_MS)
     },
-    [records, currentModel, projectId, modelName, onRecordsChange, patchRecord]
+    [records, projectId, modelName, onRecordsChange, patchRecord]
   )
 
   // Drop pending timers when the modal closes/unmounts (the unsaved-changes confirm already warned).
@@ -299,8 +270,6 @@ export function RecordsEditModal({
 
   // Add new record (client-only until the row's Save is pressed)
   const handleAddRecord = useCallback(() => {
-    if (!currentModel) return
-
     const newRecord: EditableRecord = {
       item_id: `new_${Date.now()}`,
       _isNew: true,
@@ -319,12 +288,9 @@ export function RecordsEditModal({
   const handleSaveNew = useCallback(
     async (record: EditableRecord) => {
       const data: Record<string, unknown> = {}
-      Object.keys(record).forEach((key) => {
-        if (key.startsWith("_") || key === "item_id") return
-        if (isEmptyValue(record[key])) return
-        const field = currentModel.fields.find((f) => f.key === key)
-        data[key] = field?.type === "number" && !Array.isArray(record[key]) ? Number(record[key]) : record[key]
-      })
+      for (const key of ["reference_id", ...currentModel.fields.map((f) => f.key)]) {
+        if (record[key]?.length) data[key] = record[key] // a filled in text or list, as typed
+      }
 
       patchRecord(record.item_id, { _isSaving: true })
       try {
@@ -343,7 +309,6 @@ export function RecordsEditModal({
   )
 
   // Delete confirmation (Level 1 / 2, per master plan §22.3)
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [itemIdToDelete, setItemIdToDelete] = useState<string | null>(null)
   const [relatedCount, setRelatedCount] = useState<number | null>(null)
 
@@ -363,13 +328,6 @@ export function RecordsEditModal({
 
       setItemIdToDelete(record.item_id)
       setRelatedCount(null)
-      setDeleteDialogOpen(true)
-
-      if (childModels.length === 0) {
-        setRelatedCount(0)
-        return
-      }
-
       try {
         const results = await Promise.all(
           childModels.map((m) => getRelatedRecords(projectId, m.name, record.item_id, { limit: 1 }))
@@ -377,7 +335,7 @@ export function RecordsEditModal({
         setRelatedCount(results.reduce((sum, r) => sum + (r.total || 0), 0))
       } catch (error) {
         notify.error(error)
-        setRelatedCount(0)
+        setItemIdToDelete(null) // without the count the question would not warn about the child records
       }
     },
     [childModels, projectId, removeRecordLocally]
@@ -408,7 +366,7 @@ export function RecordsEditModal({
     onClose()
   }
 
-  const recordToDelete = itemIdToDelete !== null ? records.find((r) => r.item_id === itemIdToDelete) : undefined
+  const recordToDelete = records.find((r) => r.item_id === itemIdToDelete)
 
   return (
     <Dialog open={open} onOpenChange={(next) => !next && handleClose()}>
@@ -448,7 +406,7 @@ export function RecordsEditModal({
 
         <div className="min-h-0 flex-1 overflow-auto p-4">
           <Card>
-            <div ref={tableContainerRef} className="max-h-[calc(100dvh-12rem)] overflow-auto">
+            <div ref={tableContainerRef} onScroll={handleScroll} className="max-h-[calc(100dvh-12rem)] overflow-auto">
               <Table>
                 <TableHeader className="sticky top-0 z-10 bg-background">
                   <TableRow>
@@ -588,11 +546,8 @@ export function RecordsEditModal({
 
         {recordToDelete && (
           <RecordDeleteModal
-            open={deleteDialogOpen}
-            onOpenChange={(next) => {
-              setDeleteDialogOpen(next)
-              if (!next) setItemIdToDelete(null)
-            }}
+            open
+            onOpenChange={(next) => !next && setItemIdToDelete(null)}
             recordId={recordToDelete.item_id}
             modelName={modelName}
             relatedCount={relatedCount}

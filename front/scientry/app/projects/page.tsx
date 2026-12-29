@@ -13,7 +13,7 @@ import { usePermissions } from "@/hooks/use-permissions"
 import { fetchProjects, type ProjectSchema } from "@/lib/api"
 import { notify } from "@/lib/notify"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { EmptyState } from "@/components/empty-state"
+import { EmptyState, LoadFailed } from "@/components/empty-state"
 import { CardGridSkeleton } from "@/components/skeletons/layout-skeletons"
 import { useRegisterShortcuts } from "@/components/keyboard-shortcuts-provider"
 
@@ -25,9 +25,9 @@ export default function ProjectsPage() {
   const { canCreateProject } = usePermissions()
   const searchInputRef = useRef<HTMLInputElement>(null)
   const [projects, setProjects] = useState<ProjectSchema[]>([])
-  const [projectCounts, setProjectCounts] = useState<Record<string, { models: number; records: number }>>({})
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [searchInput, setSearchInput] = useState("")
   const [searchFilter, setSearchFilter] = useState("")
   // The backend only supports active (default) or archived; there is no "all" mode.
@@ -62,7 +62,6 @@ export default function ProjectsPage() {
     try {
       setLoading(true)
       const offset = (currentPage - 1) * LIMIT
-      const archived = archivedFilter
 
       // Role-based fetching: admins see all projects, others see only their assigned projects
       // This mirrors the Vue app's logic: role !== 'admin' ? getUserProjects(name, query) : getProjects(query)
@@ -71,7 +70,7 @@ export default function ProjectsPage() {
           offset,
           limit: LIMIT,
           filter: searchFilter || undefined,
-          archived,
+          archived: archivedFilter,
           counts: true,
         },
         user.role,
@@ -81,15 +80,13 @@ export default function ProjectsPage() {
       if (requestId !== requestIdRef.current) return
       setProjects(response.data)
       setTotal(response.total)
-
-      // The list already carries each project's model and record totals (`counts: true`).
-      const counts: Record<string, { models: number; records: number }> = {}
-      for (const project of response.data) {
-        counts[project.project_id] = { models: project.model_count ?? 0, records: project.record_count ?? 0 }
-      }
-      setProjectCounts(counts)
+      setLoadFailed(false)
     } catch (error) {
-      if (requestId === requestIdRef.current) notify.error(error)
+      if (requestId !== requestIdRef.current) return
+      notify.error(error)
+      setProjects([])
+      setTotal(0)
+      setLoadFailed(true)
     } finally {
       if (requestId === requestIdRef.current) setLoading(false)
     }
@@ -152,7 +149,9 @@ export default function ProjectsPage() {
 
             {/* Projects Grid */}
             {!loading && projects.length === 0 && (
-              searchFilter ? (
+              loadFailed ? (
+                <LoadFailed what="the projects" onRetry={loadProjects} />
+              ) : searchFilter ? (
                 <EmptyState
                   variant="no-results"
                   title="No projects match your search"
@@ -193,40 +192,9 @@ export default function ProjectsPage() {
             {!loading && projects.length > 0 && (
               <>
                 <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                  {projects.map((project) => {
-                    // Parse created date from API response
-                    // MongoDB date format: { $date: "ISO string" } or plain ISO string
-                    let createdAt: string | { $date: string } | undefined = undefined
-                    if (project.created) {
-                      if (typeof project.created === "object" && project.created !== null && "$date" in project.created) {
-                        // MongoDB date format: { $date: "2025-10-31T09:24:53.033Z" }
-                        createdAt = project.created as { $date: string }
-                      } else if (typeof project.created === "string") {
-                        // Plain ISO string
-                        createdAt = project.created
-                      }
-                    }
-
-                    return (
-                        <ProjectCard
-                          key={project.project_id}
-                          project={{
-                            id: project.project_id,
-                            name: project.name,
-                            description: project.description || "",
-                            status: project.archived ? "archived" : "active",
-                            lead: "", // Not available in ProjectSchema
-                            members: [], // Not available in ProjectSchema
-                            models: projectCounts[project.project_id]?.models ?? 0,
-                            records: projectCounts[project.project_id]?.records ?? 0,
-                            createdAt,
-                            updatedAt: "",
-                            tags: [`v${project.version}`],
-                            createdBy: project.created_by,
-                          }}
-                        />
-                    )
-                  })}
+                  {projects.map((project) => (
+                    <ProjectCard key={project.project_id} project={project} />
+                  ))}
                 </div>
 
                 {/* Pagination */}

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { cn } from "@/lib/utils"
 import { getRecords } from "@/lib/api"
+import { notify } from "@/lib/notify"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 
 interface ReferenceRecordSelectProps {
@@ -49,8 +50,10 @@ export function ReferenceRecordSelect({
         if (cancelled) return
         setOptions((data.data || []).map((r) => r.item_id))
       })
-      .catch(() => {
-        if (!cancelled) setOptions([])
+      .catch((error) => {
+        if (cancelled) return
+        notify.error(error)
+        setOptions([])
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -73,6 +76,7 @@ export function ReferenceRecordSelect({
           type="button"
           variant="outline"
           role="combobox"
+          aria-label={placeholder || "Select a record..."}
           aria-expanded={open}
           disabled={disabled}
           className={cn(

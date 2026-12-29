@@ -13,7 +13,7 @@ export default function ProjectsError({
     <ErrorFallback
       error={error}
       reset={reset}
-      description="We couldn't load the projects list. You can retry, or head back to the dashboard."
+      description="We couldn't load this page. You can retry, or head back to the dashboard."
       safeHref="/"
       safeLabel="Go to Dashboard"
     />

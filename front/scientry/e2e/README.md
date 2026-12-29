@@ -1,10 +1,11 @@
-# Playwright E2E (Phase 11)
+# Browser tests (Playwright)
 
-Nine happy-path flows from the migration plan (login → user admin), plus a researcher write-gating check.
+73 tests in 16 files. They use every page as admin, project manager, data manager and researcher, and run 92 % of the functions of the website.
+Not in the tests: cancel buttons, dropped files, some keys, and the messages for rare errors.
 
 ## Prerequisites
 
-1. **Node.js ≥ 20.9** (Next.js 16). This sandbox often has 18.x — upgrade before running.
+1. **Node.js ≥ 20.9** (Next.js 16).
 2. Flask API reachable (e.g. `docker-compose -f docker-compose-DEV.yml up lims_db lims_server`).
 3. Next app: `API_PROXY_TARGET=http://localhost:5010 npm run dev` from `front/scientry`.
 4. Seeded users for each role you want to exercise.
@@ -35,7 +36,7 @@ The suite never seeds a database. Create these once, by hand or with your own pr
 - Flow 5 (record edit) additionally needs at least one record in `E2E_MODEL_NAME`.
 
 Specs create data prefixed `e2e_` and clean up what they can: model-builder flows delete their models, but
-flows 2 (project), 11 (data-manager user) and 13 (records) leave `e2e_*` rows behind; an admin can delete them
+files 02, 15 and 16 (projects and users), 11 (a data manager) and 13 (records) leave `e2e_*` rows behind; an admin can delete them
 periodically. Flow 11 temporarily rewrites `E2E_TARGET_USER`'s roles/projects only by re-saving the same values.
 
 ## Spec map
@@ -45,12 +46,16 @@ periodically. Flow 11 temporarily rewrites `E2E_TARGET_USER`'s roles/projects on
 | 01-09 | Original smoke flows (admin) |
 | 10-role-gating | Login/logout + landing per role; `/projects/new` access; add-record / import / new-model controls and `?action=` deep links per role; legacy `/records/edit` redirect |
 | 11-user-management | PM creates a data manager; PM edit keeps hidden memberships; PM sees DM role checked; DM/researcher blocked |
-| 12-model-builder | Remove parent clears it; reserved/duplicate keys blocked inline; Enter in options, spaces in name |
+| 12-model-builder | Remove parent clears it; reserved/duplicate keys blocked inline; the identifier stays on its attribute while a name is typed; Enter in options, spaces in name |
 | 13-records-and-tsv | Blank/duplicate TSV headers; persistent failure panel; imported multi-select survives edit |
+| 14-phase2 | Selected records, keyword search, project edit, own password |
+| 15-audit-fixes | `&`, `é` and `/` in names and ids, a 12 MB file, only edited fields are saved and checked, an export updates the same record, sorted pages, history days, renamed attribute, charts, keys and focus around dialogs, new password for a user |
+| 16-remaining-flows | Every filter rule, export options, paging, the grid, deleting parents with their children, charts, model editor, project archive and delete, project form and picker, images and PDF, users, history, theme, old addresses; two people in one record, slow answers, failed requests, a short network failure |
 
-> Status: all 35 tests passed on 2026-12-22 against a fresh Mongo 6 + the production server image (Python 3.7).
+> Status: all 75 tests passed on 2026-12-29 on a copy of the development app; 73 of them (without the two newest) also on the running one and on a copy of the production setup (Mongo 6, Python 3.7, Traefik, website under `/lims`). On that second copy one sign-in passed only on the second try: a Docker container had started in that second.
 > One-command run: `e2e/run.sh` (compose stack from `docker-compose-E2E.yml`, `e2e/seed.mjs` fixtures, Next dev server, Playwright).
 > Set `E2E_CHROMIUM_PATH` to reuse an installed Chromium instead of downloading the build Playwright wants.
+> Do not start or stop Docker containers while the tests run: Chromium drops running requests when a network of the computer changes, and a test fails for no other reason.
 
 ## Commands
 

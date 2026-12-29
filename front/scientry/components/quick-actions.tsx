@@ -27,31 +27,21 @@ interface QuickActionsProps {
   /** Present only when rendered inside a specific model's scope (model layout). */
   modelName?: string
   isArchived?: boolean
-  /** Reuse the host page's own model-creation handler when it already has one (avoids a round-trip navigation). */
-  onNewModel?: () => void
 }
 
-interface QuickAction {
-  key: QuickActionKey
-  label: string
-  icon: ComponentType<{ className?: string }>
-  onSelect: () => void
-  disabledReason?: string | null
-}
+/** Drawn as separate blocks of the menu: projects, models, data. */
+const ACTION_GROUPS: { key: QuickActionKey; label: string; icon: ComponentType<{ className?: string }> }[][] = [
+  [{ key: "new-project", label: "New Project", icon: FolderPlus }],
+  [{ key: "new-model", label: "New Model", icon: FileText }],
+  [
+    { key: "new-record", label: "New Record", icon: Plus },
+    { key: "import-tsv", label: "Import from TSV", icon: Upload },
+    { key: "upload-images", label: "Upload Images", icon: ImageIcon },
+    { key: "upload-protocol", label: "Upload Protocol", icon: FileUp },
+  ],
+]
 
-const ACTION_META: Record<
-  QuickActionKey,
-  { label: string; icon: ComponentType<{ className?: string }> }
-> = {
-  "new-project": { label: "New Project", icon: FolderPlus },
-  "new-model": { label: "New Model", icon: FileText },
-  "new-record": { label: "New Record", icon: Plus },
-  "import-tsv": { label: "Import from TSV", icon: Upload },
-  "upload-images": { label: "Upload Images", icon: ImageIcon },
-  "upload-protocol": { label: "Upload Protocol", icon: FileUp },
-}
-
-export function QuickActions({ projectId, modelName, isArchived, onNewModel }: QuickActionsProps) {
+export function QuickActions({ projectId, modelName, isArchived }: QuickActionsProps) {
   const router = useRouter()
   const { canCreateProject, canEditProject, canEditData } = usePermissions()
 
@@ -63,77 +53,22 @@ export function QuickActions({ projectId, modelName, isArchived, onNewModel }: Q
     hasModelScope: Boolean(modelName),
   })
 
-  if (visibleKeys.length === 0) {
-    return null
+  const groups = ACTION_GROUPS.map((group) => group.filter(({ key }) => visibleKeys.includes(key))).filter(
+    (group) => group.length > 0
+  )
+  if (groups.length === 0) return null
+
+  // An action whose project or model is not known here is not visible either.
+  const projectPath = `/projects/${seg(projectId ?? "")}`
+  const modelPath = `${projectPath}/models/${seg(modelName ?? "")}`
+  const paths: Record<QuickActionKey, string> = {
+    "new-project": "/projects/new",
+    "new-model": `${projectPath}?action=new-model`,
+    "new-record": `${modelPath}/records?action=new-record`,
+    "import-tsv": `${modelPath}/records?action=import-tsv`,
+    "upload-images": `${modelPath}/upload/images`,
+    "upload-protocol": `${modelPath}/upload/protocols`,
   }
-
-  const buildAction = (key: QuickActionKey): QuickAction => {
-    const meta = ACTION_META[key]
-    const recordsHref =
-      projectId && modelName
-        ? `/projects/${seg(projectId)}/models/${seg(modelName)}/records`
-        : ""
-
-    const onSelect = () => {
-      switch (key) {
-        case "new-project":
-          router.push("/projects/new")
-          return
-        case "new-model":
-          if (onNewModel) {
-            onNewModel()
-          } else if (projectId) {
-            router.push(`/projects/${seg(projectId)}?action=new-model`)
-          }
-          return
-        case "new-record":
-          router.push(`${recordsHref}?action=new-record`)
-          return
-        case "import-tsv":
-          router.push(`${recordsHref}?action=import-tsv`)
-          return
-        case "upload-images":
-          if (projectId && modelName) {
-            router.push(`/projects/${seg(projectId)}/models/${seg(modelName)}/upload/images`)
-          }
-          return
-        case "upload-protocol":
-          if (projectId && modelName) {
-            router.push(
-              `/projects/${seg(projectId)}/models/${seg(modelName)}/upload/protocols`
-            )
-          }
-          return
-      }
-    }
-
-    const archivedDisabled =
-      key !== "new-project" && isArchived ? ARCHIVED_REASON : null
-
-    return {
-      key,
-      label: meta.label,
-      icon: meta.icon,
-      onSelect,
-      disabledReason: archivedDisabled,
-    }
-  }
-
-  const projectGroup = visibleKeys
-    .filter((k) => k === "new-project")
-    .map(buildAction)
-  const modelGroup = visibleKeys.filter((k) => k === "new-model").map(buildAction)
-  const dataGroup = visibleKeys
-    .filter(
-      (k) =>
-        k === "new-record" ||
-        k === "import-tsv" ||
-        k === "upload-images" ||
-        k === "upload-protocol"
-    )
-    .map(buildAction)
-
-  const groups = [projectGroup, modelGroup, dataGroup].filter((group) => group.length > 0)
 
   return (
     <DropdownMenu>
@@ -147,34 +82,22 @@ export function QuickActions({ projectId, modelName, isArchived, onNewModel }: Q
         {groups.map((group, groupIndex) => (
           <Fragment key={groupIndex}>
             {groupIndex > 0 && <DropdownMenuSeparator />}
-            {group.map((item) => {
-              const Icon = item.icon
+            {group.map(({ key, label, icon: Icon }) => {
+              const archived = isArchived && key !== "new-project"
               const menuItem = (
-                <DropdownMenuItem
-                  disabled={Boolean(item.disabledReason)}
-                  onSelect={(event) => {
-                    if (item.disabledReason) {
-                      event.preventDefault()
-                      return
-                    }
-                    item.onSelect()
-                  }}
-                >
+                <DropdownMenuItem key={key} disabled={archived} onSelect={() => router.push(paths[key])}>
                   <Icon className="mr-2 size-4" />
-                  {item.label}
+                  {label}
                 </DropdownMenuItem>
               )
-
-              if (!item.disabledReason) {
-                return <div key={item.key}>{menuItem}</div>
-              }
+              if (!archived) return menuItem
 
               return (
-                <Tooltip key={item.key}>
+                <Tooltip key={key}>
                   <TooltipTrigger asChild>
                     <span className="block">{menuItem}</span>
                   </TooltipTrigger>
-                  <TooltipContent side="left">{item.disabledReason}</TooltipContent>
+                  <TooltipContent side="left">{ARCHIVED_REASON}</TooltipContent>
                 </Tooltip>
               )
             })}

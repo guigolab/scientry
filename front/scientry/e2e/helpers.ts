@@ -48,8 +48,8 @@ export const fixtures = {
   multiModelName: process.env.E2E_MULTI_MODEL_NAME ?? "",
 }
 
-/** Unique, greppable suffix for data created by a run (`e2e_` prefix). */
-export const uniqueName = (prefix = "e2e"): string => `${prefix}_${Date.now().toString(36)}`
+/** Unique, greppable suffix for data created by a run (`e2e_` prefix). The random part keeps parallel tests apart. */
+export const uniqueName = (prefix = "e2e"): string => `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 
 /** Skip the whole describe when the live stack is not configured. */
 export function describeE2E(
@@ -87,4 +87,33 @@ export async function logout(page: Page, userName: string): Promise<void> {
   await page.getByRole("button", { name: new RegExp(userName, "i") }).first().click()
   await page.getByRole("menuitem", { name: /sign out/i }).click()
   await expect(page).toHaveURL(/\/login/)
+}
+
+export type Model = {
+  name: string
+  fields: { key: string; type: string; choices?: string[]; [option: string]: unknown }[]
+  [option: string]: unknown
+}
+
+export const recordsPath = (projectId: string, model = "sample") =>
+  `/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(model)}/records`
+
+/** Writes something through the API with the signed-in browser session (cookies + CSRF header). */
+export async function post(page: Page, path: string, data: object, method = "POST"): Promise<void> {
+  const csrf = (await page.context().cookies()).find((c) => c.name === "csrf_access_token")?.value ?? ""
+  const r = await page.request.fetch(`/api${path}`, { method, data, headers: { "X-CSRF-TOKEN": csrf } })
+  expect(r.ok(), await r.text()).toBe(true)
+}
+
+/** Creates a project with these models as the signed-in user. */
+export async function addProject(page: Page, models: Model[], name = uniqueName()): Promise<string> {
+  await post(page, "/projects", { name, version: "1", description: "", models })
+  return `${name}_1`
+}
+
+/** Signs in as admin and creates a project with one model whose record id is the attribute `sid`. */
+export async function newProject(page: Page, attributes: Model["fields"] = [], name = uniqueName(), model = "sample") {
+  await loginAs(page)
+  const fields = [{ key: "sid", type: "text", required: true }, ...attributes.map((a) => ({ required: false, ...a }))]
+  return addProject(page, [{ name: model, description: "", fields, id_format: ["sid"] }], name)
 }

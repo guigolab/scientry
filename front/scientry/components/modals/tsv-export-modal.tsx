@@ -31,41 +31,16 @@ interface TsvExportModalProps {
   activeFilters?: Record<string, unknown>
 }
 
-/** Recursively resolves the chain of reference models, starting from `modelName`'s direct parent. */
-function getReferenceModelChain(
-  modelName: string,
-  models: ResearchModel[],
-  visited: Set<string> = new Set()
-): ResearchModel[] {
-  const current = models.find((m) => m.name === modelName)
-  if (!current || visited.has(modelName)) return []
-  visited.add(modelName)
-
+/** The models above `model`, nearest first. */
+function modelsAbove(model: ResearchModel, models: ResearchModel[]): ResearchModel[] {
   const chain: ResearchModel[] = []
-  if (current.reference_model) {
-    const ref = models.find((m) => m.name === current.reference_model)
-    if (ref) {
-      chain.push(ref)
-      chain.push(...getReferenceModelChain(ref.name, models, visited))
-    }
+  let parent = models.find((m) => m.name === model.reference_model)
+  while (parent && parent.name !== model.name && !chain.includes(parent)) {
+    chain.push(parent)
+    const next = parent.reference_model
+    parent = models.find((m) => m.name === next)
   }
   return chain
-}
-
-/** Path of model names from `modelName` down to `targetModelName`, following reference_model. */
-function buildModelPath(modelName: string, targetModelName: string, models: ResearchModel[]): string[] {
-  const path = [modelName]
-  if (targetModelName === modelName) return path
-
-  let current = models.find((m) => m.name === modelName)
-  while (current?.reference_model) {
-    const ref = models.find((m) => m.name === current!.reference_model)
-    if (!ref) break
-    path.push(ref.name)
-    if (ref.name === targetModelName) break
-    current = ref
-  }
-  return path
 }
 
 /**
@@ -84,7 +59,7 @@ export function TsvExportModal({
 }: TsvExportModalProps) {
   const hasReference = Boolean(currentModel.reference_model)
   const referenceModels = useMemo(
-    () => getReferenceModelChain(currentModel.name, allModels),
+    () => modelsAbove(currentModel, allModels),
     [currentModel, allModels]
   )
 
@@ -154,16 +129,14 @@ export function TsvExportModal({
     )
   }, [selectedByModel, currentModel, currentModelFieldKeys, referenceModels])
 
+  /** "sample.donor." for the attributes of the model `depth` levels above this one, nothing for its own. */
+  const pathPrefix = (depth: number) =>
+    depth === 0 ? "" : [currentModel, ...referenceModels.slice(0, depth)].map((m) => `${m.name}.`).join("")
+
   const handleExport = async () => {
-    const fields: string[] = []
-    Object.entries(selectedByModel).forEach(([mName, selected]) => {
-      if (mName === currentModel.name) {
-        fields.push(...selected)
-      } else {
-        const path = buildModelPath(currentModel.name, mName, allModels)
-        selected.forEach((field) => fields.push(`${path.join(".")}.${field}`))
-      }
-    })
+    const fields = [currentModel, ...referenceModels].flatMap((m, depth) =>
+      (selectedByModel[m.name] ?? []).map((field) => pathPrefix(depth) + field)
+    )
     if (fields.length === 0) return
 
     try {
@@ -226,61 +199,18 @@ export function TsvExportModal({
             ))}
           </TabsList>
 
-          <TabsContent value={currentModel.name}>
-            <div className="grid grid-cols-2 gap-3 py-2">
-              {currentModel.fields.map((field) => (
-                <div key={field.key} className="flex items-start gap-2">
-                  <Checkbox
-                    id={`export-field-${currentModel.name}-${field.key}`}
-                    checked={isFieldSelected(currentModel.name, field.key)}
-                    onCheckedChange={() => toggleField(currentModel.name, field.key)}
-                  />
-                  <label
-                    htmlFor={`export-field-${currentModel.name}-${field.key}`}
-                    className="cursor-pointer text-sm"
-                  >
-                    <span className="font-medium">{field.key}</span>
-                    {field.description && (
-                      <span className="block text-xs text-muted-foreground">{field.description}</span>
-                    )}
-                  </label>
-                </div>
-              ))}
-              {hasReference && (
-                <div className="flex items-start gap-2">
-                  <Checkbox
-                    id={`export-field-${currentModel.name}-reference_id`}
-                    checked={isFieldSelected(currentModel.name, "reference_id")}
-                    onCheckedChange={() => toggleField(currentModel.name, "reference_id")}
-                  />
-                  <label
-                    htmlFor={`export-field-${currentModel.name}-reference_id`}
-                    className="cursor-pointer text-sm font-medium"
-                  >
-                    Reference ID
-                  </label>
-                </div>
-              )}
-              {currentModel.fields.length === 0 && (
-                <p className="col-span-2 text-sm text-muted-foreground text-center py-4">
-                  No fields available for this model
-                </p>
-              )}
-            </div>
-          </TabsContent>
-
-          {referenceModels.map((refModel) => (
-            <TabsContent key={refModel.name} value={refModel.name}>
+          {[currentModel, ...referenceModels].map((model, depth) => (
+            <TabsContent key={model.name} value={model.name}>
               <div className="grid grid-cols-2 gap-3 py-2">
-                {refModel.fields.map((field) => (
+                {model.fields.map((field) => (
                   <div key={field.key} className="flex items-start gap-2">
                     <Checkbox
-                      id={`export-field-${refModel.name}-${field.key}`}
-                      checked={isFieldSelected(refModel.name, field.key)}
-                      onCheckedChange={() => toggleField(refModel.name, field.key)}
+                      id={`export-field-${model.name}-${field.key}`}
+                      checked={isFieldSelected(model.name, field.key)}
+                      onCheckedChange={() => toggleField(model.name, field.key)}
                     />
                     <label
-                      htmlFor={`export-field-${refModel.name}-${field.key}`}
+                      htmlFor={`export-field-${model.name}-${field.key}`}
                       className="cursor-pointer text-sm"
                     >
                       <span className="font-medium">{field.key}</span>
@@ -290,15 +220,32 @@ export function TsvExportModal({
                     </label>
                   </div>
                 ))}
-                {refModel.fields.length === 0 && (
+                {depth === 0 && hasReference && (
+                  <div className="flex items-start gap-2">
+                    <Checkbox
+                      id={`export-field-${model.name}-reference_id`}
+                      checked={isFieldSelected(model.name, "reference_id")}
+                      onCheckedChange={() => toggleField(model.name, "reference_id")}
+                    />
+                    <label
+                      htmlFor={`export-field-${model.name}-reference_id`}
+                      className="cursor-pointer text-sm font-medium"
+                    >
+                      Reference ID
+                    </label>
+                  </div>
+                )}
+                {model.fields.length === 0 && (
                   <p className="col-span-2 text-sm text-muted-foreground text-center py-4">
-                    No fields available for this reference model
+                    No fields available for this model
                   </p>
                 )}
               </div>
-              <p className="text-xs text-muted-foreground pt-1">
-                Exported with dot-notation path: {buildModelPath(currentModel.name, refModel.name, allModels).join(".")}.field
-              </p>
+              {depth > 0 && (
+                <p className="text-xs text-muted-foreground pt-1">
+                  Exported with dot-notation path: {pathPrefix(depth)}field
+                </p>
+              )}
             </TabsContent>
           ))}
         </Tabs>

@@ -10,10 +10,6 @@ export function userIsProjectManager(user: User | null | undefined): boolean {
   return user?.role === "project_manager"
 }
 
-export function userIsDataManager(user: User | null | undefined): boolean {
-  return user?.role === "data_manager"
-}
-
 export function userIsResearcher(user: User | null | undefined): boolean {
   return user?.role === "researcher"
 }
@@ -25,20 +21,6 @@ export function userCanManageUsers(user: User | null | undefined): boolean {
 
 export function userCanCreateProject(user: User | null | undefined): boolean {
   return userCanManageUsers(user)
-}
-
-export function userCanDeleteUsers(user: User | null | undefined): boolean {
-  return user?.role === "admin"
-}
-
-/** Mirrors project_access_required. */
-export function userCanAccessProject(
-  user: User | null | undefined,
-  projectId: string
-): boolean {
-  if (!user) return false
-  if (user.role === "admin") return true
-  return user.projects.includes(projectId)
 }
 
 /** Mirrors project_edit_access_required: admin OR (project_manager AND membership). */

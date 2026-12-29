@@ -19,7 +19,7 @@ import { ChartCard } from "@/components/charts/chart-card"
 import { useProject } from "@/contexts/project-context"
 import { Gated } from "@/components/gated"
 import Link from "next/link"
-import { seg } from "@/lib/url"
+import { safeDecode, seg } from "@/lib/url"
 
 // recharts renders fine server-side; splitting it into its own chunk still avoids shipping it
 // on every model-detail load when there's nothing to chart yet (see the empty state below).
@@ -38,13 +38,12 @@ const ARCHIVED_REASON = "This project is archived and read-only"
 export default function ModelDetailsPage() {
   const params = useParams()
   const router = useRouter()
-  const projectId = params.projectId as string
-  const modelName = params.modelName as string
+  const modelName = safeDecode(params.modelName as string)
   const {
+    projectId,
     schema: projectSchema,
     isArchived,
     canEditData,
-    loading: schemaLoading,
   } = useProject()
 
   const [selectedField, setSelectedField] = useState<string | null>(null)
@@ -52,18 +51,16 @@ export default function ModelDetailsPage() {
   const [fieldStatsLoading, setFieldStatsLoading] = useState(false)
   const [distributionVariant, setDistributionVariant] = useState<"bar" | "pie">("bar")
 
-  const decodedModelName = decodeURIComponent(modelName)
-
   const currentModel = useMemo(() => {
     if (!projectSchema) return null
     return (
-      projectSchema.models.find((m) => m.name === decodedModelName) ||
+      projectSchema.models.find((m) => m.name === modelName) ||
       projectSchema.models.find(
-        (m) => m.name.toLowerCase() === decodedModelName.toLowerCase()
+        (m) => m.name.toLowerCase() === modelName.toLowerCase()
       ) ||
       null
     )
-  }, [projectSchema, decodedModelName])
+  }, [projectSchema, modelName])
 
   // Shared with the model layout's nav badge via the same SWR key — reuses the cached response
   // instead of re-fetching project-wide record counts on every model page mount.
@@ -161,16 +158,7 @@ export default function ModelDetailsPage() {
   )
 
   const navigateToRecords = () => {
-    router.push(`/projects/${seg(projectId)}/models/${modelName}/records`)
-  }
-
-  if (schemaLoading) {
-    return (
-      <div className="grid gap-6 lg:grid-cols-[1fr_2fr]">
-        <Skeleton className="h-96 w-full rounded-xl" />
-        <Skeleton className="h-96 w-full rounded-xl" />
-      </div>
-    )
+    router.push(`/projects/${seg(projectId)}/models/${seg(modelName)}/records`)
   }
 
   if (!currentModel) {
@@ -331,7 +319,9 @@ export default function ModelDetailsPage() {
         {/* Right Column: Charts & Data Visualization */}
         <div className="min-w-0 flex flex-col gap-6">
           {/* Data Distribution Chart */}
-          {totalRecords > 0 && visualizableFields.length > 0 ? (
+          {!projectLookup ? (
+            chartSkeleton
+          ) : totalRecords > 0 && visualizableFields.length > 0 ? (
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-3">
@@ -417,12 +407,14 @@ export default function ModelDetailsPage() {
                   <div className="flex h-20 w-20 items-center justify-center rounded-full bg-muted">
                     <ChartLine className="size-10" />
                   </div>
-                  <h3 className="text-lg font-semibold">No Activity Data</h3>
+                  <h3 className="text-lg font-semibold">{totalRecords > 0 ? "Nothing to chart" : "No Activity Data"}</h3>
                   <p className="text-muted-foreground max-w-md">
-                    Start adding records to see creation trends and analytics over time
+                    {totalRecords > 0
+                      ? "This model has no select or date attribute. The values of these two types are shown here."
+                      : "Start adding records to see creation trends and analytics over time"}
                   </p>
                   <Gated
-                    allowed={canEditData}
+                    allowed={canEditData && totalRecords === 0}
                     disabledReason={isArchived ? ARCHIVED_REASON : null}
                   >
                     <Button onClick={navigateToRecords}>

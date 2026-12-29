@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -13,18 +13,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet"
+import { LoadFailed } from "@/components/empty-state"
 import { AuditLogList } from "@/components/audit-log-list"
-import { AuditDiff } from "@/components/audit-diff"
 import { getProjectAuditLogs } from "@/lib/api"
 import { notify } from "@/lib/notify"
-import { AUDIT_ACTIONS, AUDIT_DOCUMENT_TYPES } from "@/lib/audit"
+import { AUDIT_ACTIONS, AUDIT_DOCUMENT_TYPES, auditDayRange } from "@/lib/audit"
 import type { AuditLog } from "@/types"
 
 const LIMIT = 15
@@ -41,6 +34,7 @@ export function ProjectActivityFeed({ projectId }: ProjectActivityFeedProps) {
   const [logs, setLogs] = useState<AuditLog[]>([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [offset, setOffset] = useState(0)
 
   const [documentType, setDocumentType] = useState<string>("all")
@@ -48,32 +42,33 @@ export function ProjectActivityFeed({ projectId }: ProjectActivityFeedProps) {
   const [from, setFrom] = useState("")
   const [to, setTo] = useState("")
 
-  const [showChangesModal, setShowChangesModal] = useState(false)
-  const [selectedChanges, setSelectedChanges] = useState<{
-    previous_object: Record<string, unknown> | null
-    new_object: Record<string, unknown> | null
-  }>({ previous_object: null, new_object: null })
-
+  const requestIdRef = useRef(0)
   const loadLogs = useCallback(
     async (nextOffset: number, replace: boolean) => {
+      // Answers for superseded filters must not overwrite newer results.
+      const requestId = ++requestIdRef.current
       setLoading(true)
       try {
         const response = await getProjectAuditLogs(projectId, {
           documentType: documentType !== "all" ? documentType : undefined,
           action: action !== "all" ? action : undefined,
-          from: from ? new Date(from).toISOString() : undefined,
-          to: to ? new Date(`${to}T23:59:59.999`).toISOString() : undefined,
+          ...auditDayRange(from, to),
           limit: LIMIT,
           offset: nextOffset,
           sortOrder: "desc",
         })
+        if (requestId !== requestIdRef.current) return
         setLogs((prev) => (replace ? response.data : [...prev, ...response.data]))
         setTotal(response.total)
         setOffset(nextOffset + response.data.length)
+        setLoadFailed(false)
       } catch (error) {
+        if (requestId !== requestIdRef.current) return
         notify.error(error)
+        if (replace) setLogs([])
+        setLoadFailed(true)
       } finally {
-        setLoading(false)
+        if (requestId === requestIdRef.current) setLoading(false)
       }
     },
     [projectId, documentType, action, from, to]
@@ -84,24 +79,15 @@ export function ProjectActivityFeed({ projectId }: ProjectActivityFeedProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, documentType, action, from, to])
 
-  const handleShowChanges = (log: AuditLog) => {
-    setSelectedChanges({
-      previous_object:
-        log.previous_object && Object.keys(log.previous_object).length > 0 ? log.previous_object : null,
-      new_object: log.new_object && Object.keys(log.new_object).length > 0 ? log.new_object : null,
-    })
-    setShowChangesModal(true)
-  }
-
   const hasMore = logs.length < total
 
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="space-y-1.5">
-          <Label className="text-xs">Document Type</Label>
+          <Label htmlFor="activity-type" className="text-xs">Document Type</Label>
           <Select value={documentType} onValueChange={setDocumentType}>
-            <SelectTrigger className="w-full">
+            <SelectTrigger id="activity-type" className="w-full">
               <SelectValue placeholder="All Types" />
             </SelectTrigger>
             <SelectContent>
@@ -115,9 +101,9 @@ export function ProjectActivityFeed({ projectId }: ProjectActivityFeedProps) {
           </Select>
         </div>
         <div className="space-y-1.5">
-          <Label className="text-xs">Action</Label>
+          <Label htmlFor="activity-action" className="text-xs">Action</Label>
           <Select value={action} onValueChange={setAction}>
-            <SelectTrigger className="w-full">
+            <SelectTrigger id="activity-action" className="w-full">
               <SelectValue placeholder="All Actions" />
             </SelectTrigger>
             <SelectContent>
@@ -131,12 +117,12 @@ export function ProjectActivityFeed({ projectId }: ProjectActivityFeedProps) {
           </Select>
         </div>
         <div className="space-y-1.5">
-          <Label className="text-xs">From</Label>
-          <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+          <Label htmlFor="activity-from" className="text-xs">From</Label>
+          <Input id="activity-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
         </div>
         <div className="space-y-1.5">
-          <Label className="text-xs">To</Label>
-          <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+          <Label htmlFor="activity-to" className="text-xs">To</Label>
+          <Input id="activity-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
         </div>
       </div>
 
@@ -147,6 +133,8 @@ export function ProjectActivityFeed({ projectId }: ProjectActivityFeedProps) {
             Loading...
           </div>
         </div>
+      ) : logs.length === 0 && loadFailed ? (
+        <LoadFailed what="the activity" onRetry={() => loadLogs(0, true)} />
       ) : logs.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
@@ -155,7 +143,7 @@ export function ProjectActivityFeed({ projectId }: ProjectActivityFeedProps) {
         </Card>
       ) : (
         <>
-          <AuditLogList logs={logs} showProject={false} onShowChanges={handleShowChanges} />
+          <AuditLogList logs={logs} showProject={false} />
           {hasMore && (
             <div className="flex justify-center py-2">
               <Button
@@ -174,18 +162,6 @@ export function ProjectActivityFeed({ projectId }: ProjectActivityFeedProps) {
           </div>
         </>
       )}
-
-      <Sheet open={showChangesModal} onOpenChange={setShowChangesModal}>
-        <SheetContent className="w-full sm:max-w-2xl overflow-y-auto">
-          <SheetHeader>
-            <SheetTitle>Changes</SheetTitle>
-            <SheetDescription>View the differences between previous and new object states</SheetDescription>
-          </SheetHeader>
-          <div className="mt-6 pr-2">
-            <AuditDiff previous={selectedChanges.previous_object} current={selectedChanges.new_object} />
-          </div>
-        </SheetContent>
-      </Sheet>
     </div>
   )
 }

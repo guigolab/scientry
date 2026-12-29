@@ -1,6 +1,6 @@
 "use client"
 
-import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, XAxis } from "recharts"
+import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, XAxis, YAxis } from "recharts"
 import {
   ChartContainer,
   ChartTooltip,
@@ -20,9 +20,7 @@ interface DistributionChartProps {
 export function DistributionChart({ data, label, variant = "bar" }: DistributionChartProps) {
   const config: ChartConfig = {
     value: { label },
-    ...Object.fromEntries(
-      data.map((d, i) => [d.name, { label: d.name, color: CHART_COLORS[i % CHART_COLORS.length] }])
-    ),
+    ...Object.fromEntries(data.map((d) => [d.name, { label: d.name }])),
   }
 
   if (variant === "pie" || variant === "doughnut") {
@@ -52,6 +50,7 @@ export function DistributionChart({ data, label, variant = "bar" }: Distribution
     <ChartContainer config={config} className="h-[350px] w-full">
       <BarChart data={data} margin={{ left: 12, right: 12, top: 12 }}>
         <CartesianGrid vertical={false} />
+        <YAxis width={44} allowDecimals={false} tickLine={false} axisLine={false} />
         <XAxis
           dataKey="name"
           tickLine={false}

@@ -1,75 +1,38 @@
-// TSV parsing/generation utilities — port of client/src/composables/tsvUtils.ts.
-
 const HEADER_SLICE_BYTES = 64 * 1024
 
-/** Reads just the header row of a TSV file without loading it through the parser. */
-export function readTsvHeader(file: File): Promise<string[]> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
+/** Cells of one TSV line, without the quotes a spreadsheet may put around them (as the server's csv reader does). */
+export function tsvCells(line: string): string[] {
+  // each cell with the tab in front of it; a cell in quotes may hold tabs of its own
+  return [...("\t" + line.replace(/\r$/, "")).matchAll(/\t("(?:[^"]|"")*"(?=\t|$)|[^\t]*)/g)]
+    .map(([, cell]) => cell.replace(/^"([\s\S]*)"$/, (_, inner: string) => inner.replace(/""/g, '"')).trim())
+}
 
-    reader.onload = (event) => {
-      const text = event.target?.result
-      if (typeof text !== "string") {
-        reject(new Error("File reading error"))
-        return
-      }
+/** Cells of a data line, without the ' that our export puts before a text a spreadsheet could run as a formula. */
+export function tsvValues(line: string): string[] {
+  return tsvCells(line).map((cell) => cell.replace(/^'(?='*[=+\-@\t\r][^]*[A-Za-z0-9])/, ""))
+}
 
-      const lines = text.split("\n")
-      if (lines.length === 0) {
-        reject(new Error("Empty file"))
-        return
-      }
-
-      const header = lines[0]
-        .replace(/\r$/, "")
-        .split("\t")
-        .map((h) => h.trim())
-      resolve(header)
-    }
-
-    reader.onerror = () => reject(new Error("File reading error"))
-    // Only the header line is needed; do not load a multi-GB file into memory.
-    reader.readAsText(file.slice(0, HEADER_SLICE_BYTES))
-  })
+/** Reads just the header row of a TSV file: it may be too large to load as a whole. */
+export async function readTsvHeader(file: File): Promise<string[]> {
+  const text = await file.slice(0, HEADER_SLICE_BYTES).text()
+  return tsvCells(text.split("\n", 1)[0])
 }
 
 /**
- * Auto-matches model field keys to TSV columns: exact (case-insensitive) match first, then
- * case-insensitive partial (substring, either direction) match — mirrors the Vue import wizard's
- * `matchAndRemove`. Each TSV column is consumed by at most one field.
+ * Finds the TSV column of each model attribute: the exact name first, then the same name written differently
+ * ("Sample ID" for `sample_id`). Each column goes to one attribute at most.
  */
-export function autoMatchColumns(
-  fieldKeys: string[],
-  tsvColumns: string[]
-): Record<string, string | null> {
+export function autoMatchColumns(fieldKeys: string[], tsvColumns: string[]): Record<string, string | null> {
   const result: Record<string, string | null> = {}
-  const remaining = new Map<string, string>()
-  for (const column of tsvColumns) {
-    remaining.set(column.toLowerCase(), column)
-  }
-
-  for (const key of fieldKeys) {
-    const keyLower = key.toLowerCase()
-    if (remaining.has(keyLower)) {
-      result[key] = remaining.get(keyLower) ?? null
-      remaining.delete(keyLower)
-    } else {
-      result[key] = null
+  const free = new Set(tsvColumns)
+  for (const spelling of [(s: string) => s, (s: string) => s.toLowerCase().replace(/[\s_-]/g, "")]) {
+    for (const key of fieldKeys) {
+      if (result[key]) continue
+      const column = [...free].find((c) => spelling(c) === spelling(key))
+      result[key] = column ?? null
+      if (column) free.delete(column)
     }
   }
-
-  for (const key of fieldKeys) {
-    if (result[key] !== null) continue
-    const keyLower = key.toLowerCase()
-    for (const [columnLower, columnOriginal] of Array.from(remaining.entries())) {
-      if (columnLower.includes(keyLower) || keyLower.includes(columnLower)) {
-        result[key] = columnOriginal
-        remaining.delete(columnLower)
-        break
-      }
-    }
-  }
-
   return result
 }
 
@@ -95,6 +58,14 @@ export function analyzeHeader(headers: string[]): HeaderAnalysis {
   return { columns: headers.filter((h) => h.trim()).filter((h, i, a) => a.indexOf(h) === i), blankPositions, duplicates: [...duplicates] }
 }
 
+/** The numbers in the server's answer to an import ("Created: 5, Skipped: 0, Updated: 2, Repeated: 3"). */
+export function parseImportResult(message: string) {
+  const match = message.match(/Created: (\d+), Skipped: (\d+), Updated: (\d+)(?:, Repeated: (\d+))?/)
+  if (!match) return null
+  const [created, skipped, updated, repeated] = match.slice(1).map((n) => Number(n ?? 0))
+  return { created, skipped, updated, repeated }
+}
+
 const MAX_DISTINCT_OPTIONS = 200
 
 /**
@@ -108,13 +79,13 @@ export function distinctColumnValues(
   column: string,
   multi: boolean
 ): { values: string[]; withComma: number; tooMany: boolean; missing: boolean } {
-  const lines = text.split(/\r?\n/)
-  const index = lines[0].split("\t").map((h) => h.trim()).indexOf(column)
+  const lines = text.split("\n")
+  const index = tsvCells(lines[0]).indexOf(column)
   if (index < 0) return { values: [], withComma: 0, tooMany: false, missing: true }
   const seen = new Set<string>()
   let withComma = 0
   for (const line of lines.slice(1)) {
-    const cell = (line.split("\t")[index] ?? "").trim()
+    const cell = tsvValues(line)[index]
     if (!cell) continue
     if (multi) cell.split(",").map((v) => v.trim()).filter(Boolean).forEach((v) => seen.add(v))
     else if (cell.includes(",")) withComma++

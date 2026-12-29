@@ -12,7 +12,7 @@ export const AUDIT_ACTIONS = [
   "download",
 ] as const
 
-/** Mirrors `server/db/enums.py::DocumentTypes`. */
+/** What a project's history can hold. The global history also has "user" (`server/db/enums.py::DocumentTypes`). */
 export const AUDIT_DOCUMENT_TYPES = ["project", "model", "record", "file_link"] as const
 
 export function getActionBadgeVariant(
@@ -58,23 +58,21 @@ export function getAuditLogHref(log: AuditLog): string | null {
     (log.new_object?.model_name as string | undefined) ??
     (log.previous_object?.model_name as string | undefined)
 
-  switch (log.document_type) {
-    case "project":
-      return `/projects/${log.document_id}`
-    case "model":
-      return log.project_id ? `/projects/${log.project_id}/models/${log.document_id}` : null
-    case "record":
-      if (modelName && log.project_id) {
-        return `/projects/${log.project_id}/models/${modelName}/records`
-      }
-      return log.project_id ? `/projects/${log.project_id}` : null
-    case "file_link":
-      if (modelName && log.project_id) {
-        return `/projects/${log.project_id}/models/${modelName}`
-      }
-      return log.project_id ? `/projects/${log.project_id}` : null
-    default:
-      return log.project_id ? `/projects/${log.project_id}` : null
+  if (log.document_type === "project") return `/projects/${encodeURIComponent(log.document_id)}`
+  if (!log.project_id) return null
+  const project = `/projects/${encodeURIComponent(log.project_id)}`
+  if (log.document_type === "model") return `${project}/models/${encodeURIComponent(log.document_id)}`
+  if (modelName && log.document_type === "record") return `${project}/models/${encodeURIComponent(modelName)}/records?q=${encodeURIComponent(log.document_id)}`
+  if (modelName && log.document_type === "file_link") return `${project}/models/${encodeURIComponent(modelName)}`
+  return project
+}
+
+/** Two dates of a date picker as the first and last moment of those days, in the user's own time zone. */
+export function auditDayRange(from: string, to: string): { from?: string; to?: string } {
+  return {
+    // `new Date("2026-12-22")` alone would be midnight in UTC
+    from: from ? new Date(`${from}T00:00:00`).toISOString() : undefined,
+    to: to ? new Date(`${to}T23:59:59.999`).toISOString() : undefined,
   }
 }
 

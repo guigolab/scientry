@@ -9,7 +9,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { login } from "@/lib/api"
-import { checkUser } from "@/lib/auth"
 import { notify } from "@/lib/notify"
 import { useAuth } from "@/contexts/auth-context"
 import { clearSwrCache } from "@/lib/swr-config"
@@ -37,21 +36,13 @@ export default function LoginPage() {
 
   useEffect(() => {
     const verifySession = async () => {
-      try {
-        const user = await checkUser()
-        if (user) {
-          router.replace(safeRedirect(searchParams.get("redirect")))
-          return
-        }
-      } catch {
-        // Ignore errors and continue to login form.
-      } finally {
-        setCheckingSession(false)
-      }
+      // through the provider: without its user it would send the page straight back here
+      if (await checkAuth()) router.replace(safeRedirect(searchParams.get("redirect")))
+      else setCheckingSession(false)
     }
 
-    verifySession()
-  }, [router, searchParams])
+    void verifySession()
+  }, [checkAuth, router, searchParams])
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -82,7 +73,7 @@ export default function LoginPage() {
     return (
       <div
         role="status"
-        className="flex min-h-screen items-center justify-center bg-background text-foreground"
+        className="flex min-h-screen w-full items-center justify-center bg-background text-foreground"
       >
         <div className="flex items-center gap-3 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" aria-hidden />
@@ -93,7 +84,7 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-6 bg-background px-4 py-10">
+    <main className="flex min-h-screen w-full flex-col items-center justify-center gap-6 bg-background px-4 py-10">
       <div className="flex items-center gap-3">
         <div className="flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
           <Database className="size-5" aria-hidden />

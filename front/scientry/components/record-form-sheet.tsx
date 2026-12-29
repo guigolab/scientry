@@ -1,10 +1,7 @@
 "use client"
 
 import { toMultiValues } from "@/lib/multi-value"
-import { useEffect, useMemo, useState } from "react"
-import { useForm, Controller, useWatch, type Resolver } from "react-hook-form"
-import { zodResolver } from "@hookform/resolvers/zod"
-import { z } from "zod"
+import { useEffect, useMemo, useState, type FormEvent } from "react"
 import {
   Sheet,
   SheetContent,
@@ -30,7 +27,8 @@ import { ReferenceRecordSelect } from "@/components/reference-record-select"
 import { FieldLabel } from "@/components/field-label"
 import { createRecord, updateRecord } from "@/lib/api"
 import { notify } from "@/lib/notify"
-import type { ResearchModel, ResearchFilter, ResearchRecord } from "@/types"
+import { changedValues, fieldError, type RecordValues } from "@/lib/record-values"
+import type { ResearchModel, ResearchRecord } from "@/types"
 
 interface RecordFormSheetProps {
   open: boolean
@@ -44,98 +42,12 @@ interface RecordFormSheetProps {
   onSuccess: () => void
 }
 
-type FormValues = Record<string, string | string[]>
-
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
-
-/**
- * Builds a per-field zod validator that mirrors the backend's
- * `helpers/filter.evaluate_model_fields` + `validate_required_fields` semantics, so the client
- * error surfaces the same conditions the server would otherwise reject with a 400.
- */
-function fieldZodSchema(field: ResearchFilter): z.ZodTypeAny {
-  const isMulti = field.type === "select" && field.multi
-  const base = isMulti ? z.array(z.string()) : z.string()
-
-  return base.superRefine((value, ctx) => {
-    const isEmpty = isMulti ? (value as string[]).length === 0 : !value
-    if (field.required && isEmpty) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "This field is required" })
-      return
-    }
-    if (isEmpty) return
-
-    const values = isMulti ? (value as string[]) : [value as string]
-
-    if (field.type === "number") {
-      const invalid = values.filter((v) => v.trim() === "" || Number.isNaN(Number(v)))
-      if (invalid.length > 0) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${invalid[0]} is not a valid number` })
-        return
-      }
-    }
-
-    if (field.type === "date") {
-      const invalid = values.filter((v) => !ISO_DATE_RE.test(v) || Number.isNaN(new Date(v).getTime()))
-      if (invalid.length > 0) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: "Must be a valid date in ISO 8601 format: YYYY-MM-DD",
-        })
-        return
-      }
-    }
-
-    if (field.type === "select" && field.choices && field.choices.length > 0) {
-      const invalid = values.filter((v) => !field.choices!.includes(v))
-      if (invalid.length > 0) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: `${invalid.join(", ")} not in allowed choices`,
-        })
-        return
-      }
-    }
-
-    if (field.type !== "select" && field.regex) {
-      let pattern: RegExp
-      try {
-        pattern = new RegExp(field.type === "number" ? `^(?:${field.regex})$` : field.regex)
-      } catch {
-        return
-      }
-      const invalid = values.filter((v) => !pattern.test(v))
-      if (invalid.length > 0) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: `"${invalid[0]}" does not match required pattern ${field.regex}`,
-        })
-      }
-    }
-  })
-}
-
-function buildRecordSchema(model: ResearchModel, hasReference: boolean) {
-  const shape: Record<string, z.ZodTypeAny> = {}
-  if (hasReference) {
-    shape.reference_id = z.string().superRefine((value, ctx) => {
-      if (!value) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Reference record is required" })
-      }
-    })
-  }
-  model.fields.forEach((field) => {
-    shape[field.key] = fieldZodSchema(field)
-  })
-  return z.object(shape)
-}
-
 function buildDefaultValues(
   model: ResearchModel,
   hasReference: boolean,
   record?: ResearchRecord | null
-): FormValues {
-  const defaults: FormValues = {}
+): RecordValues {
+  const defaults: RecordValues = {}
   if (hasReference) defaults.reference_id = record?.reference_id ?? ""
   model.fields.forEach((field) => {
     const raw = record?.[field.key]
@@ -149,7 +61,7 @@ function buildDefaultValues(
 }
 
 /** Client-side preview of `helpers/schema.create_item_id` — advisory only. */
-function previewItemId(model: ResearchModel, values: FormValues): string {
+function previewItemId(model: ResearchModel, values: RecordValues): string {
   const localParts = model.id_format
     .map((key) => values[key])
     .filter((v): v is string => typeof v === "string" && v.length > 0)
@@ -178,58 +90,53 @@ export function RecordFormSheet({
   const isIdField = (key: string) => currentModel.id_format.includes(key)
   const lockIdFields = mode === "edit"
 
-  const schema = useMemo(
-    () => buildRecordSchema(currentModel, hasReference),
-    [currentModel, hasReference]
+  const initial = useMemo(
+    () => buildDefaultValues(currentModel, hasReference, mode === "edit" ? record : null),
+    [currentModel, hasReference, mode, record]
   )
+  const [edits, setEdits] = useState<RecordValues>({})
+  const [submitted, setSubmitted] = useState(false)
+  const values = { ...initial, ...edits }
+  const setValue = (key: string, value: string | string[]) => setEdits((prev) => ({ ...prev, [key]: value }))
 
-  const form = useForm<FormValues>({
-    resolver: zodResolver(schema) as unknown as Resolver<FormValues>,
-    defaultValues: buildDefaultValues(currentModel, hasReference, mode === "edit" ? record : null),
-  })
-
+  // Not when only the model was loaded again in the background: that would undo what was typed.
   useEffect(() => {
-    if (open) {
-      form.reset(buildDefaultValues(currentModel, hasReference, mode === "edit" ? record : null))
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, currentModel, hasReference, mode, record])
+    if (!open) return
+    setEdits({})
+    setSubmitted(false)
+  }, [open, record])
 
-  const watchedValues = useWatch({ control: form.control }) as FormValues
-  const idPreview = useMemo(
-    () => previewItemId(currentModel, watchedValues || {}),
-    [currentModel, watchedValues]
-  )
+  const payload = changedValues(edits, initial)
+
+  // An edit is checked only where something changed: an old value that no longer fits must not block another change.
+  const errors: Record<string, string> = {}
+  if (hasReference && !lockIdFields && !values.reference_id) errors.reference_id = "Reference record is required"
+  currentModel.fields.forEach((field) => {
+    const error = mode === "edit" && !(field.key in payload) ? null : fieldError(field, values[field.key])
+    if (error) errors[field.key] = error
+  })
+  const idPreview = previewItemId(currentModel, values)
 
   const handleClose = () => {
     if (submitting) return
     onOpenChange(false)
   }
 
-  const onSubmit = async (values: FormValues) => {
-    const payload: Record<string, unknown> = {}
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    setSubmitted(true)
+    const [firstWrong] = Object.keys(errors)
+    if (firstWrong) {
+      event.currentTarget
+        .querySelector<HTMLElement>(`[data-field="${CSS.escape(firstWrong)}"] :is(button, input)`)
+        ?.focus()
+      return
+    }
 
-    Object.entries(values).forEach(([key, rawValue]) => {
-      if (lockIdFields && isIdField(key)) return
-
-      const field = currentModel.fields.find((f) => f.key === key)
-      // When editing, a cleared field must be sent (empty list / null) or the old value stays
-      // in the database; on create, empty fields are simply omitted.
-      const isEditing = mode === "edit"
-      if (Array.isArray(rawValue)) {
-        if (rawValue.length === 0) {
-          if (isEditing) payload[key] = []
-          return
-        }
-        payload[key] = field?.type === "number" ? rawValue.map(Number) : rawValue
-      } else {
-        if (rawValue === "" || rawValue === undefined) {
-          if (isEditing) payload[key] = null
-          return
-        }
-        payload[key] = field?.type === "number" ? Number(rawValue) : rawValue
-      }
-    })
+    if (mode === "edit" && Object.keys(payload).length === 0) {
+      onOpenChange(false)
+      return
+    }
 
     try {
       setSubmitting(true)
@@ -249,8 +156,6 @@ export function RecordFormSheet({
     }
   }
 
-  const errors = form.formState.errors
-
   return (
     <Sheet open={open} onOpenChange={(next) => (!next ? handleClose() : onOpenChange(next))}>
       <SheetContent className="w-full sm:max-w-[560px] overflow-y-auto">
@@ -265,15 +170,9 @@ export function RecordFormSheet({
           </SheetDescription>
         </SheetHeader>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            void form.handleSubmit(onSubmit)(e)
-          }}
-          className="flex flex-col gap-6 mt-6"
-        >
-          {hasReference && refModel && (
-            <div className="space-y-2">
+        <form onSubmit={(e) => void handleSubmit(e)} className="flex flex-col gap-6 mt-6 px-4">
+          {refModel && (
+            <div data-field="reference_id" className="space-y-2">
               <Label className="flex items-center gap-2">
                 {refModel.name} (Reference)
                 <span className="text-destructive">*</span>
@@ -281,22 +180,16 @@ export function RecordFormSheet({
                   ID
                 </Badge>
               </Label>
-              <Controller
-                control={form.control}
-                name="reference_id"
-                render={({ field: rhfField }) => (
-                  <ReferenceRecordSelect
-                    projectId={projectId}
-                    modelName={refModel.name}
-                    value={rhfField.value as string}
-                    onChange={(value) => rhfField.onChange(value ?? "")}
-                    disabled={lockIdFields}
-                    placeholder={`Search ${refModel.name} records...`}
-                  />
-                )}
+              <ReferenceRecordSelect
+                projectId={projectId}
+                modelName={refModel.name}
+                value={values.reference_id as string}
+                onChange={(value) => setValue("reference_id", value ?? "")}
+                disabled={lockIdFields}
+                placeholder={`Search ${refModel.name} records...`}
               />
-              {errors.reference_id && (
-                <p className="text-sm text-destructive">{errors.reference_id.message as string}</p>
+              {submitted && errors.reference_id && (
+                <p className="text-sm text-destructive">{errors.reference_id}</p>
               )}
             </div>
           )}
@@ -319,10 +212,10 @@ export function RecordFormSheet({
           {currentModel.fields.map((field) => {
             const idField = isIdField(field.key)
             const disabled = lockIdFields && idField
-            const fieldError = errors[field.key]
+            const value = values[field.key]
 
             return (
-              <div key={field.key} className="space-y-2">
+              <div key={field.key} data-field={field.key} className="space-y-2">
                 <Label htmlFor={field.key} className="flex items-center gap-2 flex-wrap">
                   <FieldLabel fieldKey={field.key} />
                   {field.required && <span className="text-destructive">*</span>}
@@ -336,95 +229,62 @@ export function RecordFormSheet({
                   <p className="text-xs text-muted-foreground">{field.description}</p>
                 )}
 
-                {field.type === "select" && field.multi ? (
-                  <Controller
-                    control={form.control}
-                    name={field.key}
-                    render={({ field: rhfField }) => (
-                      <div className="grid grid-cols-2 gap-2 rounded-md border p-3">
-                        {(field.choices || []).map((choice) => {
-                          const current = (rhfField.value as string[]) || []
-                          const checked = current.includes(choice)
-                          return (
-                            <label key={choice} className="flex items-center gap-2 text-sm">
-                              <Checkbox
-                                checked={checked}
-                                disabled={disabled}
-                                onCheckedChange={(next) => {
-                                  rhfField.onChange(
-                                    next
-                                      ? [...current, choice]
-                                      : current.filter((c) => c !== choice)
-                                  )
-                                }}
-                              />
-                              {choice}
-                            </label>
-                          )
-                        })}
-                        {(!field.choices || field.choices.length === 0) && (
-                          <p className="text-sm text-muted-foreground col-span-2">
-                            No options configured
-                          </p>
-                        )}
-                      </div>
+                {Array.isArray(value) ? (
+                  <div className="grid grid-cols-2 gap-2 rounded-md border p-3">
+                    {(field.choices || []).map((choice) => (
+                      <label key={choice} className="flex items-center gap-2 text-sm">
+                        <Checkbox
+                          checked={value.includes(choice)}
+                          disabled={disabled}
+                          onCheckedChange={(next) =>
+                            setValue(field.key, next ? [...value, choice] : value.filter((c) => c !== choice))
+                          }
+                        />
+                        {choice}
+                      </label>
+                    ))}
+                    {(!field.choices || field.choices.length === 0) && (
+                      <p className="text-sm text-muted-foreground col-span-2">
+                        No options configured
+                      </p>
                     )}
-                  />
+                  </div>
                 ) : field.type === "select" ? (
-                  <Controller
-                    control={form.control}
-                    name={field.key}
-                    render={({ field: rhfField }) => (
-                      <Select
-                        value={(rhfField.value as string) || undefined}
-                        onValueChange={rhfField.onChange}
-                        disabled={disabled}
-                      >
-                        <SelectTrigger id={field.key}>
-                          <SelectValue placeholder="Select..." />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {(field.choices || []).map((choice) => (
-                            <SelectItem key={choice} value={choice}>
-                              {choice}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    )}
-                  />
-                ) : field.type === "date" ? (
-                  <Input
-                    id={field.key}
-                    type="date"
+                  <Select
+                    value={value}
+                    onValueChange={(next) => setValue(field.key, next)}
                     disabled={disabled}
-                    {...form.register(field.key)}
-                  />
-                ) : field.type === "number" ? (
-                  <Input
-                    id={field.key}
-                    type="number"
-                    step="any"
-                    disabled={disabled}
-                    {...form.register(field.key)}
-                  />
+                  >
+                    <SelectTrigger id={field.key}>
+                      <SelectValue placeholder="Select..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(field.choices || []).map((choice) => (
+                        <SelectItem key={choice} value={choice}>
+                          {choice}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 ) : (
                   <Input
                     id={field.key}
-                    type="text"
+                    type={disabled ? "text" : field.type} // a date input shows nothing for 2024-1-5
+                    step={field.type === "number" ? "any" : undefined}
                     disabled={disabled}
-                    {...form.register(field.key)}
+                    value={value}
+                    onChange={(e) => setValue(field.key, e.target.value)}
                   />
                 )}
 
-                {fieldError && (
-                  <p className="text-sm text-destructive">{fieldError.message as string}</p>
+                {submitted && errors[field.key] && (
+                  <p className="text-sm text-destructive">{errors[field.key]}</p>
                 )}
               </div>
             )
           })}
 
-          <SheetFooter className="mt-auto border-t pt-4">
+          <SheetFooter className="mt-auto border-t px-0 pt-4">
             <Button type="button" variant="outline" onClick={handleClose} disabled={submitting}>
               Cancel
             </Button>

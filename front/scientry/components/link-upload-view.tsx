@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 "use client"
 
-import { seg } from "@/lib/url"
+import { safeDecode, seg } from "@/lib/url"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useParams, useRouter } from "next/navigation"
 import { mutate } from "swr"
@@ -54,7 +54,7 @@ interface LinkUploadViewProps {
 export function LinkUploadView({ type }: LinkUploadViewProps) {
   const params = useParams()
   const router = useRouter()
-  const modelName = decodeURIComponent(params.modelName as string)
+  const modelName = safeDecode(params.modelName as string)
   const { projectId, isArchived, canEditData } = useProject()
 
   const typeLabel = type.charAt(0).toUpperCase() + type.slice(1)
@@ -191,21 +191,25 @@ export function LinkUploadView({ type }: LinkUploadViewProps) {
     }
   }
 
+  const header = (
+    <div className="flex items-center justify-between">
+      <div>
+        <h2 className="text-2xl font-semibold">Upload {typeLabel}</h2>
+        <p className="text-sm text-muted-foreground">
+          Add one or more files to {modelName}. Each file needs a unique name.
+        </p>
+      </div>
+      <Button variant="outline" onClick={() => router.push(backHref)} disabled={uploading}>
+        <ArrowLeft className="size-4 mr-2" />
+        Back
+      </Button>
+    </div>
+  )
+
   if (!canEditData) {
     return (
       <div className="space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-2xl font-semibold">Upload {typeLabel}</h2>
-            <p className="text-sm text-muted-foreground">
-              Add one or more files to {modelName}. Each file needs a unique name.
-            </p>
-          </div>
-          <Button variant="outline" onClick={() => router.push(backHref)}>
-            <ArrowLeft className="size-4 mr-2" />
-            Back
-          </Button>
-        </div>
+        {header}
         <Card className="p-10">
           <div className="flex flex-col items-center gap-2 text-center text-muted-foreground">
             <FileText className="size-8" />
@@ -219,18 +223,7 @@ export function LinkUploadView({ type }: LinkUploadViewProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-2xl font-semibold">Upload {typeLabel}</h2>
-          <p className="text-sm text-muted-foreground">
-            Add one or more files to {modelName}. Each file needs a unique name.
-          </p>
-        </div>
-        <Button variant="outline" onClick={() => router.push(backHref)} disabled={uploading}>
-          <ArrowLeft className="size-4 mr-2" />
-          Back
-        </Button>
-      </div>
+      {header}
 
       <Card className="p-6">
         {uploading ? (
@@ -325,6 +318,7 @@ export function LinkUploadView({ type }: LinkUploadViewProps) {
                               variant="ghost"
                               size="sm"
                               onClick={() => removeItem(item.id)}
+                              aria-label={`Remove ${item.file.name}`}
                             >
                               <Trash2 className="size-4 text-destructive" />
                             </Button>

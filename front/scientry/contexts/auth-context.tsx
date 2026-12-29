@@ -12,9 +12,8 @@ const PUBLIC_ROUTES = new Set(["/login", "/unauthorized"])
 
 interface AuthContextType {
   user: User | null
-  isAuthenticated: boolean
   loading: boolean
-  checkAuth: () => Promise<void>
+  checkAuth: () => Promise<User | null>
   logout: () => Promise<void>
 }
 
@@ -22,28 +21,15 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
-  const [isAuthenticated, setIsAuthenticated] = useState(false)
   const [loading, setLoading] = useState(true)
   const router = useRouter()
   const pathname = usePathname()
 
   const checkAuth = useCallback(async () => {
-    try {
-      const userData = await checkUser()
-      if (userData) {
-        setUser(userData)
-        setIsAuthenticated(true)
-      } else {
-        setUser(null)
-        setIsAuthenticated(false)
-      }
-    } catch (error) {
-      console.error("Auth check failed:", error)
-      setUser(null)
-      setIsAuthenticated(false)
-    } finally {
-      setLoading(false)
-    }
+    const current = await checkUser()
+    setUser(current)
+    setLoading(false)
+    return current
   }, [])
 
   const logout = useCallback(async () => {
@@ -55,7 +41,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       void clearSwrCache()
       setUser(null)
-      setIsAuthenticated(false)
       router.push("/login")
     }
   }, [router])
@@ -73,8 +58,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loading, user, pathname, router])
 
   const value = useMemo(
-    () => ({ user, isAuthenticated, loading, checkAuth, logout }),
-    [user, isAuthenticated, loading, checkAuth, logout]
+    () => ({ user, loading, checkAuth, logout }),
+    [user, loading, checkAuth, logout]
   )
 
   return (

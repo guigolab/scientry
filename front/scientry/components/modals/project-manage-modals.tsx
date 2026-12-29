@@ -1,16 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Loader2, Trash2 } from "lucide-react"
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
+import { Loader2 } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -20,9 +11,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { DeleteDialog } from "@/components/modals/delete-dialog"
 import { notify } from "@/lib/notify"
 
 interface EditProjectModalProps {
@@ -96,87 +87,14 @@ interface DeleteProjectModalProps {
   onConfirm: () => Promise<void>
 }
 
-/** Type-the-id confirmation: deleting a project removes its models, records and files for good. */
-export function DeleteProjectModal({
-  open,
-  onOpenChange,
-  projectId,
-  recordCount,
-  modelCount,
-  onConfirm,
-}: DeleteProjectModalProps) {
-  const [confirmText, setConfirmText] = useState("")
-  const [pending, setPending] = useState(false)
-
-  useEffect(() => {
-    if (open) {
-      setConfirmText("")
-      setPending(false)
-    }
-  }, [open])
-
-  const handleConfirm = async () => {
-    try {
-      setPending(true)
-      await onConfirm()
-      onOpenChange(false)
-    } catch (error) {
-      notify.error(error)
-    } finally {
-      setPending(false)
-    }
-  }
-
+export function DeleteProjectModal({ projectId, recordCount, modelCount, ...dialog }: DeleteProjectModalProps) {
   return (
-    <AlertDialog open={open} onOpenChange={(next) => !pending && onOpenChange(next)}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle className="flex items-center gap-2">
-            <Trash2 className="size-5 text-destructive" />
-            Delete project
-          </AlertDialogTitle>
-          <AlertDialogDescription asChild>
-            <div className="space-y-3 text-sm text-muted-foreground">
-              <p>
-                This permanently deletes <span className="font-medium text-foreground">{projectId}</span> with its{" "}
-                {modelCount} model{modelCount !== 1 ? "s" : ""}, {recordCount} record{recordCount !== 1 ? "s" : ""}{" "}
-                and every uploaded file. The audit history is kept, and this project id cannot be used again.
-              </p>
-              <p className="text-destructive font-medium">This action cannot be undone.</p>
-              <div className="space-y-2 pt-2">
-                <Label htmlFor="confirm-delete-project">
-                  Type <span className="font-mono font-semibold">{projectId}</span> to confirm
-                </Label>
-                <Input
-                  id="confirm-delete-project"
-                  value={confirmText}
-                  onChange={(e) => setConfirmText(e.target.value)}
-                  placeholder={projectId}
-                  disabled={pending}
-                  autoComplete="off"
-                />
-              </div>
-            </div>
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <Button
-            variant="destructive"
-            onClick={() => void handleConfirm()}
-            disabled={confirmText !== projectId || pending}
-          >
-            {pending ? (
-              <>
-                <Loader2 className="mr-2 size-4 animate-spin" />
-                Deleting...
-              </>
-            ) : (
-              "Delete project"
-            )}
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <DeleteDialog {...dialog} title="Delete project" typeToConfirm={projectId}>
+      <p>
+        This permanently deletes <span className="font-medium text-foreground">{projectId}</span> with its{" "}
+        {modelCount} model{modelCount !== 1 ? "s" : ""}, {recordCount} record{recordCount !== 1 ? "s" : ""}{" "}
+        and every uploaded file. The audit history is kept, and this project id cannot be used again.
+      </p>
+    </DeleteDialog>
   )
 }

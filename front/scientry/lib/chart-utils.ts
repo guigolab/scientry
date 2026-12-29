@@ -6,6 +6,8 @@
 // Python `str(datetime)` value, e.g. "2024-01-15 10:23:45.123000" — one entry per distinct
 // timestamp, not pre-aggregated by month. We bucket those into calendar months here.
 
+import { saveBlob } from "@/lib/api"
+
 export interface MonthlyPoint {
   month: string // "YYYY-MM"
   label: string // "Jan 2024"
@@ -84,15 +86,11 @@ export const CHART_COLORS = [
 
 /** Renders a DOM node (e.g. a chart card) to a PNG and triggers a browser download. */
 export async function exportNodeAsPng(node: HTMLElement, filename: string): Promise<void> {
-  const { toPng } = await import("html-to-image")
-  const dataUrl = await toPng(node, {
+  const { toBlob } = await import("html-to-image")
+  const image = await toBlob(node, {
     backgroundColor: getComputedStyle(document.documentElement).getPropertyValue("--background") || "#ffffff",
     pixelRatio: 2,
   })
-  const link = document.createElement("a")
-  link.href = dataUrl
-  link.download = filename
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
+  if (!image) throw new Error("The chart could not be turned into an image")
+  saveBlob(image, filename)
 }

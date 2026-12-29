@@ -6,13 +6,6 @@ import { AuditLogsPageSkeleton } from "@/components/skeletons/layout-skeletons"
 import { Input } from "@/components/ui/input"
 import { Card, CardContent } from "@/components/ui/card"
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet"
-import {
   Select,
   SelectContent,
   SelectItem,
@@ -22,9 +15,9 @@ import {
 import { FileText, Folder, User, Loader2, Tag, CalendarRange } from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
 import { getAuditLogs, getUsers, fetchProjects, type AuditLog } from "@/lib/api"
-import { AuditDiff } from "@/components/audit-diff"
+import { LoadFailed } from "@/components/empty-state"
 import { AuditLogList } from "@/components/audit-log-list"
-import { AUDIT_ACTIONS, AUDIT_DOCUMENT_TYPES } from "@/lib/audit"
+import { AUDIT_ACTIONS, AUDIT_DOCUMENT_TYPES, auditDayRange } from "@/lib/audit"
 import { useRegisterShortcuts } from "@/components/keyboard-shortcuts-provider"
 import { notify } from "@/lib/notify"
 import { AuditFeedSkeleton } from "@/components/skeletons/layout-skeletons"
@@ -51,12 +44,8 @@ export function AuditLogsPageClient({
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>(initialLogs)
   const [total, setTotal] = useState(initialTotal)
   const [loading, setLoading] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [hasMore, setHasMore] = useState(initialLogs.length === LIMIT && initialLogs.length < initialTotal)
-  const [showChangesModal, setShowChangesModal] = useState(false)
-  const [selectedChanges, setSelectedChanges] = useState<{
-    previous_object: Record<string, any> | null
-    new_object: Record<string, any> | null
-  }>({ previous_object: null, new_object: null })
 
   // Filter states
   const [documentType, setDocumentType] = useState<string>("all")
@@ -122,6 +111,7 @@ export function AuditLogsPageClient({
     isLoadingRef.current = true
     try {
       setLoading(true)
+      setLoadFailed(false)
       const offsetToUse = reset ? 0 : (currentOffset !== undefined ? currentOffset : 0)
 
       const response = await getAuditLogs({
@@ -130,8 +120,7 @@ export function AuditLogsPageClient({
         projectId: projectId !== "all" ? projectId : undefined,
         user: userFilter !== "all" ? userFilter : undefined,
         action: action !== "all" ? action : undefined,
-        from: dateFrom ? new Date(dateFrom).toISOString() : undefined,
-        to: dateTo ? new Date(`${dateTo}T23:59:59.999`).toISOString() : undefined,
+        ...auditDayRange(dateFrom, dateTo),
         limit: LIMIT,
         offset: offsetToUse,
         sortOrder: "desc",
@@ -143,7 +132,10 @@ export function AuditLogsPageClient({
       setHasMore(response.data.length > 0 && offsetRef.current < response.total)
       setTotal(response.total)
     } catch (error) {
-      if (requestId === requestIdRef.current) notify.error(error)
+      if (requestId !== requestIdRef.current) return
+      notify.error(error)
+      setHasMore(false) // the end of the list in view would ask again and again
+      setLoadFailed(true)
     } finally {
       if (requestId === requestIdRef.current) {
         setLoading(false)
@@ -201,14 +193,6 @@ export function AuditLogsPageClient({
     }
   }, [hasMore, loading, loadAuditLogs])
 
-  const handleShowChanges = (log: AuditLog) => {
-    setSelectedChanges({
-      previous_object: log.previous_object && Object.keys(log.previous_object).length > 0 ? log.previous_object : null,
-      new_object: log.new_object && Object.keys(log.new_object).length > 0 ? log.new_object : null,
-    })
-    setShowChangesModal(true)
-  }
-
   if (!user) {
     return <AuditLogsPageSkeleton />
   }
@@ -221,17 +205,17 @@ export function AuditLogsPageClient({
             {/* Filters */}
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
               <div className="space-y-2">
-                <label className="text-sm font-medium flex items-center gap-2">
+                <label htmlFor="filter-type" className="text-sm font-medium flex items-center gap-2">
                   <FileText className="size-4" />
                   Document Type
                 </label>
                 <Select value={documentType} onValueChange={setDocumentType}>
-                  <SelectTrigger className="w-full">
+                  <SelectTrigger id="filter-type" className="w-full">
                     <SelectValue placeholder="All Types" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">All Types</SelectItem>
-                    {AUDIT_DOCUMENT_TYPES.map((type) => (
+                    {[...AUDIT_DOCUMENT_TYPES, "user"].map((type) => (
                       <SelectItem key={type} value={type}>
                         {type.charAt(0).toUpperCase() + type.slice(1)}
                       </SelectItem>
@@ -241,12 +225,12 @@ export function AuditLogsPageClient({
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium flex items-center gap-2">
+                <label htmlFor="filter-action" className="text-sm font-medium flex items-center gap-2">
                   <Tag className="size-4" />
                   Action
                 </label>
                 <Select value={action} onValueChange={setAction}>
-                  <SelectTrigger className="w-full">
+                  <SelectTrigger id="filter-action" className="w-full">
                     <SelectValue placeholder="All Actions" />
                   </SelectTrigger>
                   <SelectContent>
@@ -261,11 +245,12 @@ export function AuditLogsPageClient({
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium flex items-center gap-2">
+                <label htmlFor="filter-document" className="text-sm font-medium flex items-center gap-2">
                   <FileText className="size-4" />
                   Document ID
                 </label>
                 <Input
+                  id="filter-document"
                   placeholder="Search ID..."
                   value={documentId}
                   ref={documentIdRef}
@@ -276,12 +261,12 @@ export function AuditLogsPageClient({
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium flex items-center gap-2">
+                <label htmlFor="filter-project" className="text-sm font-medium flex items-center gap-2">
                   <Folder className="size-4" />
                   Project
                 </label>
                 <Select value={projectId} onValueChange={setProjectId}>
-                  <SelectTrigger className="w-full">
+                  <SelectTrigger id="filter-project" className="w-full">
                     <SelectValue placeholder="All Projects" />
                   </SelectTrigger>
                   <SelectContent>
@@ -296,12 +281,12 @@ export function AuditLogsPageClient({
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium flex items-center gap-2">
+                <label htmlFor="filter-user" className="text-sm font-medium flex items-center gap-2">
                   <User className="size-4" />
                   User
                 </label>
                 <Select value={userFilter} onValueChange={setUserFilter}>
-                  <SelectTrigger className="w-full">
+                  <SelectTrigger id="filter-user" className="w-full">
                     <SelectValue placeholder="All Users" />
                   </SelectTrigger>
                   <SelectContent>
@@ -316,33 +301,38 @@ export function AuditLogsPageClient({
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium flex items-center gap-2">
+                <label htmlFor="filter-from" className="text-sm font-medium flex items-center gap-2">
                   <CalendarRange className="size-4" />
                   From
                 </label>
-                <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="w-full" />
+                <Input id="filter-from" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="w-full" />
               </div>
 
               <div className="space-y-2">
-                <label className="text-sm font-medium flex items-center gap-2">
+                <label htmlFor="filter-to" className="text-sm font-medium flex items-center gap-2">
                   <CalendarRange className="size-4" />
                   To
                 </label>
-                <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="w-full" />
+                <Input id="filter-to" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="w-full" />
               </div>
             </div>
 
             {/* Audit Logs Cards */}
             {loading && auditLogs.length === 0 ? (
-              <AuditFeedSkeleton count={6} />
-            ) : auditLogs.length === 0 ? (
-              <Card>
-                <CardContent className="flex flex-col items-center justify-center py-12">
-                  <p className="text-muted-foreground">No audit logs found</p>
-                </CardContent>
-              </Card>
+              <AuditFeedSkeleton />
+            ) : auditLogs.length > 0 ? (
+              <AuditLogList logs={auditLogs} />
             ) : (
-              <AuditLogList logs={auditLogs} onShowChanges={handleShowChanges} />
+              !loadFailed && (
+                <Card>
+                  <CardContent className="flex flex-col items-center justify-center py-12">
+                    <p className="text-muted-foreground">No audit logs found</p>
+                  </CardContent>
+                </Card>
+              )
+            )}
+            {loadFailed && (
+              <LoadFailed what="the audit logs" onRetry={() => loadAuditLogs(false, offsetRef.current)} />
             )}
 
             {/* Infinite Scroll Trigger */}
@@ -363,19 +353,6 @@ export function AuditLogsPageClient({
                 Showing {auditLogs.length} of {total} logs
               </div>
             )}
-
-            {/* Changes Sidebar */}
-            <Sheet open={showChangesModal} onOpenChange={setShowChangesModal}>
-              <SheetContent className="w-full sm:max-w-2xl overflow-y-auto">
-                <SheetHeader>
-                  <SheetTitle>Changes</SheetTitle>
-                  <SheetDescription>View the differences between previous and new object states</SheetDescription>
-                </SheetHeader>
-                <div className="mt-6 pr-2">
-                  <AuditDiff previous={selectedChanges.previous_object} current={selectedChanges.new_object} />
-                </div>
-              </SheetContent>
-            </Sheet>
       </div>
     </>
   )

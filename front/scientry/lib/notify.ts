@@ -28,12 +28,9 @@ export const notify = {
       toast.error("Session expired, please sign in again")
       return
     }
-    if (err instanceof ApiError) {
-      toast.error(humanizeNetworkMessage(err.message))
-      return
-    }
     if (err instanceof Error) {
-      toast.error(humanizeNetworkMessage(err.message))
+      const message = humanizeNetworkMessage(err.message)
+      toast.error(message, { id: message }) // several requests that fail together show one message
       return
     }
     toast.error("Something went wrong. Please try again.")

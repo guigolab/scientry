@@ -5,7 +5,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useMemo,
   useState,
   type ReactNode,
 } from "react"
@@ -33,12 +32,7 @@ export type ShortcutHandlers = {
   }
 }
 
-type ShortcutContextValue = {
-  register: (handlers: ShortcutHandlers) => () => void
-  openHelp: () => void
-}
-
-const ShortcutContext = createContext<ShortcutContextValue | null>(null)
+const ShortcutContext = createContext<((handlers: ShortcutHandlers) => () => void) | null>(null)
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -63,12 +57,11 @@ export function KeyboardShortcutsProvider({ children }: { children: ReactNode })
     }
   }, [])
 
-  const openHelp = useCallback(() => setHelpOpen(true), [])
-
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return
       if (event.metaKey || event.ctrlKey || event.altKey) return
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return // they belong to the page behind it
 
       const key = event.key
 
@@ -106,8 +99,6 @@ export function KeyboardShortcutsProvider({ children }: { children: ReactNode })
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [handlers])
 
-  const value = useMemo(() => ({ register, openHelp }), [register, openHelp])
-
   const rows = [
     {
       keys: ["/"],
@@ -129,7 +120,7 @@ export function KeyboardShortcutsProvider({ children }: { children: ReactNode })
   ]
 
   return (
-    <ShortcutContext.Provider value={value}>
+    <ShortcutContext.Provider value={register}>
       {children}
       <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
         <DialogContent className="sm:max-w-md">
@@ -166,15 +157,14 @@ export function KeyboardShortcutsProvider({ children }: { children: ReactNode })
 }
 
 export function useRegisterShortcuts(handlers: ShortcutHandlers) {
-  const ctx = useContext(ShortcutContext)
+  const register = useContext(ShortcutContext)
 
   useEffect(() => {
-    if (!ctx) return
-    return ctx.register(handlers)
+    return register?.(handlers)
     // Register the latest handlers object; callers should memoize stable callbacks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    ctx,
+    register,
     handlers.focusSearch,
     handlers.createNew,
     handlers.toggleEdit,

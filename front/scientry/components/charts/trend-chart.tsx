@@ -1,6 +1,6 @@
 "use client"
 
-import { Area, AreaChart, CartesianGrid, XAxis } from "recharts"
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts"
 import {
   ChartContainer,
   ChartTooltip,
@@ -16,13 +16,14 @@ interface TrendChartProps {
 
 export function TrendChart({ data, label }: TrendChartProps) {
   const config: ChartConfig = {
-    count: { label, color: "var(--chart-1)" },
+    count: { label },
   }
 
   return (
     <ChartContainer config={config} className="h-[350px] w-full">
       <AreaChart data={data} margin={{ left: 12, right: 12, top: 12 }}>
         <CartesianGrid vertical={false} />
+        <YAxis width={44} allowDecimals={false} tickLine={false} axisLine={false} />
         <XAxis
           dataKey="label"
           tickLine={false}
@@ -34,9 +35,9 @@ export function TrendChart({ data, label }: TrendChartProps) {
         <Area
           dataKey="count"
           type="monotone"
-          fill="var(--color-count)"
+          fill="var(--chart-1)"
           fillOpacity={0.25}
-          stroke="var(--color-count)"
+          stroke="var(--chart-1)"
           strokeWidth={2}
         />
       </AreaChart>
