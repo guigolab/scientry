@@ -12,3 +12,5 @@ docs/.vitepress/dist/
 docs/.vitepress/temp/
 # local audit reports (not committed)
 audit-reports/
+# code map of the graphify tool: generated, and outdated after the next change
+graphify-out/
