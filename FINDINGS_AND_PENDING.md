@@ -12,20 +12,12 @@ history, newest first. Older sections (audit of 2026-12-22): `git show 7484d2c:F
 2. **Push.** `dev` was never pushed: its commits exist on one computer only. A push of `dev` only runs the tests; `master` is also built and
    deployed. GitLab reads these rules from the pushed commit: a push of a branch without them still deploys production. The new GitLab jobs have
    never run there; their commands pass on a fresh copy of the branch.
-3. **Before the first push to `master`:** the guide has no way back for this first deployment, because the images that run now carry no commit id.
-   Give both a second name on the production server (`docker tag`).
+3. **Before the first push to `master`,** on the production server: keep the folder and both images of the version that runs now. The commands are in
+   `docs/deployment.md`, "Go back to the version from before December 2026". After the push it is too late, and without them there is no way back.
 4. **On the production server**, in this order (details: `docs/deployment.md`):
    backup of the database and of `/data/lims-files`; `FLASK_ENV=production` and `THREADS=16` in the GitLab variable `ENV_FILE`; Traefik with
    `readTimeout=3600s` and not version 3.6.4 to 3.6.6; after the start `tools/migrate_db.py` with `indexes`, `values` and `passwords`, each with
    `--apply`, and `tools/check_models.py`.
-
-### To fix
-
-- **A login that runs out takes the typed text with it.** It ends 24 hours after the sign-in. Who saves a form after that lands on the login page,
-  and the form is gone afterwards. Tried with a login of 36 seconds.
-- **`front/scientry/e2e/run.sh` does not work.** All tests wait at "Checking your session...": the development server of Next.js 16.5 only accepts
-  `localhost`, and the script opens `127.0.0.1` (`E2E_BASE_URL`). Tried with `localhost`: works. It also uses the container names and ports of the
-  development app, so that has to be stopped first.
 
 ### To decide
 
@@ -35,7 +27,8 @@ history, newest first. Older sections (audit of 2026-12-22): `git show 7484d2c:F
 ### Known limits
 
 - Numbers typed like `2.50` or `007` stay text, so that nothing is lost. "Greater than", "Less than" and sorting by size skip them.
-- A date in a record id stays as it was typed: `2024-1-5` and `2024-01-05` are two records.
+- A date in a record id stays as it was typed: `2024-1-5` and `2024-01-05` are two records. The date filter and sorting do not read `2024-1-5`.
+- "Edit in grid" has no small calendar any more: dates are typed there (`2024-01-15`). The record form still has one.
 - Phones (under 768 px): records table, model editor and TSV import say that they need a larger screen. The other pages fit.
 - A login is valid for 24 hours (`JWT_HOURS`) and cannot be ended early: changing a password does not sign out other devices. Role and projects are
   read again on every request.
@@ -45,7 +38,7 @@ history, newest first. Older sections (audit of 2026-12-22): `git show 7484d2c:F
 
 ### Later
 
-- Remove the old Vue app (`client/`) when the new website has run in production for a while. Until then it is the way back.
+- Remove the old Vue app (`client/`) when the new website has run in production for a while.
 - Python 3.7 of the server image gets no security updates any more. The tests also pass on 3.13.
 - Run the browser tests in GitLab. Today: `front/scientry/e2e/run.sh`.
 - Split `records/page.tsx` (1,700 lines). Print styles, a link to report a problem, a choice of columns, arrow keys in the grid, Ctrl+K.
@@ -55,8 +48,31 @@ history, newest first. Older sections (audit of 2026-12-22): `git show 7484d2c:F
 
 ### Not tested here
 
-The real GitLab jobs, the production server, its Traefik and its data, going back to an earlier version, many users at once for a longer time,
-Safari, a real phone, a real screen reader, Excel. Firefox 157: only the main flows, once (sign in, records, filters, grid, import, export, chart picture, upload, delete).
+The real GitLab jobs, the production server, its Traefik and its data, going back from one new version to another (the images come from GitLab), many
+users at once for a longer time, Safari, a real phone, a real screen reader, Excel. Firefox 157: only the main flows, once (sign in, records, filters,
+grid, import, export, chart picture, upload, delete).
+
+## 2026-12-29: second review (the six commits on `dev`)
+
+Twelve findings, all fixed. 1 to 6, 10 and 11 have a test that fails without its fix.
+Tests: server 903 passed on Python 3.7 and 3.13; website 97 unit tests; all 79 browser tests on a copy of the development app and on a copy of the
+production setup. There, two tests failed once each, in the second in which containers of another project started (Chromium drops its requests then),
+and passed in the other run. `run.sh` ran with 5 of the 16 files. The way back was tried on a copy (old version, backup, new version, back again), with
+the code of the old server and a simple page in place of the old website.
+
+1. **The mouse wheel or an arrow key changed a stored number** in "Edit in grid" and in the record form, and an arrow key a date.
+2. **Text that is no number (`7 ml`) or half a date erased the stored value,** marked "Saved", and `1,5` became 15. It is refused with a message now.
+3. **"Edit in grid" said "Saved" for changes that were not stored:** a letter typed while the save before was still on its way, and a refused value after
+   another cell or a new row was saved. The mark and the question before closing are right now, and the changes of a table are saved one after the other.
+4. **A login that ran out took the typed text with it.** The form stays open and asks to sign in in another tab, then the same form can be saved.
+5. **The old login of a deleted user opened a new account with the same name,** with its rights.
+6. Import: a corrected file can be chosen again. Before, the browser did not send it, and choosing it a second time changed nothing.
+7. `front/scientry/e2e/run.sh` works again (`localhost` instead of `127.0.0.1`), and it stops its website at the end.
+8. `docs/deployment.md` has a way back to the version that runs in production today. It needs the old folder, both old images and a backup.
+9. The generated code map `graphify-out/` is not in git any more (the folder stays on the computer).
+10. Dates without zeros (`2024-1-5` in a record id) are in the month chart.
+11. The address of a model with other capital letters says "Model not found". Before it showed an empty list.
+12. `front/scientry/scripts/run-e2e.cjs` is gone: on an old Node.js it reported success without running a test.
 
 ## 2026-12-29: review of all changes
 

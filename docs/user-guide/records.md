@@ -66,7 +66,7 @@ Experiment Model (Child):
 Record identifiers are constructed based on your model's ID format:
 
 - **Single Field**: If your model uses one field for ID (e.g., "sample_id")
-- **Multiple Fields**: If your model combines multiple fields (e.g., "sample_id" + "collection_date"). Write such a date the same way everywhere: `2024-01-05` and `2024-1-5` are two different records
+- **Multiple Fields**: If your model combines multiple fields (e.g., "sample_id" + "collection_date"). Write such a date the same way everywhere, with zeros: `2024-01-05` and `2024-1-5` are two different records, and the date filter and the sorting do not read the second one as a date
 - **Inherited IDs**: If the model references another model with ID inheritance enabled
 
 ## Creating Records
@@ -161,7 +161,7 @@ Click the edit icon next to a record to change it in a form. "Save changes" save
 
 To change many records, click "Edit in grid":
 
-1. **Existing Records**: Every change is saved automatically
+1. **Existing Records**: Every change is saved automatically. Type dates like `2024-01-15`. The mark at the end of a row is green when everything in it is saved
 2. **New Records**: Click "Add Record", fill in the row and press the check mark to save it
 
 ### Numbers

@@ -157,21 +157,21 @@ sudo certbot --nginx -d your-domain.com
 
 ### Backup
 
-The database port is not published, so the backup runs inside the container:
+The database port is not published, so the backup runs inside the container. Keep the file outside the folder that GitLab uses, a deployment removes unknown files there:
 
 ```bash
-docker exec LIMS_DB sh -c 'mongodump --archive --gzip --db "$DB_NAME" -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' > lims-$(date +%F).archive.gz
+docker exec LIMS_DB sh -c 'mongodump --archive --gzip --db "$DB_NAME" -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' > ~/lims-$(date +%F).archive.gz
 ```
 
 Copy the folder `/data/lims-files` too. This puts a backup back and replaces what is in the database now:
 
 ```bash
-docker exec -i LIMS_DB sh -c 'mongorestore --archive --gzip --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' < lims-2026-12-28.archive.gz
+docker exec -i LIMS_DB sh -c 'mongorestore --archive --gzip --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' < ~/lims-2026-12-28.archive.gz
 ```
 
 ### First start of a version from December 2026 or later
 
-1. **Make a backup before the update.** The new server stores passwords as hashes, at the latest when a user logs in. That cannot be undone, and an older version cannot check them.
+1. **Make a backup before the update, and keep the old version** ([how](#go-back-to-the-version-from-before-december-2026)). The new server stores passwords as hashes, at the latest when a user logs in. That cannot be undone, and an older version cannot check them.
 2. Start the new version.
 3. Bring the stored data up to date. Without `--apply` each command only shows what it would do:
 
@@ -209,7 +209,37 @@ done
 docker compose up -d
 ```
 
-The next push to `master` deploys the newest version again. Old images fill the disk over time: `docker image prune -a --filter "until=720h"` deletes all images on that machine that are older than 30 days and not in use.
+The next push to `master` deploys the newest version again. Old images fill the disk over time: `docker image prune -a --filter "until=720h"` deletes all images on that machine that are older than 30 days and not in use, also the ones named `before` (see below).
+
+### Go back to the version from before December 2026
+
+Its images have no such name, and they only work with their own `docker-compose.yml`. **Keep both before the first push to `master`.** On the production server, this command shows the folder that GitLab starts the containers from:
+
+```bash
+docker inspect lims_server --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}'
+```
+
+Go to that folder and keep a copy of it, and give the two images a second name:
+
+```bash
+mkdir -m 700 ~/lims-before
+cp -r . ~/lims-before
+for image in lims_server lims_client; do
+  docker tag gitlab.hpc.crg.es:5005/monstre/lims/$image gitlab.hpc.crg.es:5005/monstre/lims/$image:before
+done
+```
+
+To go back, run `docker compose down` in the folder of the new version. Then start the old one. It cannot check the new passwords, so it needs the [backup](#backup) from before the update; what people entered since then is lost:
+
+```bash
+cd ~/lims-before
+for image in lims_server lims_client; do
+  docker tag gitlab.hpc.crg.es:5005/monstre/lims/$image:before gitlab.hpc.crg.es:5005/monstre/lims/$image
+done
+docker compose up -d lims_db
+docker exec -i LIMS_DB sh -c 'mongorestore --archive --gzip --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' < ~/lims-2026-12-28.archive.gz
+docker compose up -d
+```
 
 ## Documentation (GitHub Pages)
 
