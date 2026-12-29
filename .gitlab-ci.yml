@@ -44,12 +44,17 @@ build_containers:
     - echo $CI_REGISTRY_PASSWORD | docker login $CI_REGISTRY -u $CI_REGISTRY_USER --password-stdin
   script:
     # Phase 11: build Next.js from front/scientry (Vue client/ is soft-decommissioned).
-    - docker build --build-arg BASE_PATH="$BASE_PATH" --build-arg API_PROXY_TARGET="$API_PROXY_TARGET" -t gitlab.hpc.crg.es:5005/monstre/lims/$APP_NAME_FRONT ./front/scientry
+    # The commit tag is the version to go back to (docs/deployment.md, "Go back to an earlier version").
+    - docker build --build-arg BASE_PATH="$BASE_PATH" --build-arg API_PROXY_TARGET="$API_PROXY_TARGET" -t gitlab.hpc.crg.es:5005/monstre/lims/$APP_NAME_FRONT -t gitlab.hpc.crg.es:5005/monstre/lims/$APP_NAME_FRONT:$CI_COMMIT_SHORT_SHA ./front/scientry
     - docker push gitlab.hpc.crg.es:5005/monstre/lims/$APP_NAME_FRONT
-    - docker build -t gitlab.hpc.crg.es:5005/monstre/lims/$APP_NAME_BACK ./server
+    - docker push gitlab.hpc.crg.es:5005/monstre/lims/$APP_NAME_FRONT:$CI_COMMIT_SHORT_SHA
+    - docker build -t gitlab.hpc.crg.es:5005/monstre/lims/$APP_NAME_BACK -t gitlab.hpc.crg.es:5005/monstre/lims/$APP_NAME_BACK:$CI_COMMIT_SHORT_SHA ./server
     - docker push gitlab.hpc.crg.es:5005/monstre/lims/$APP_NAME_BACK
+    - docker push gitlab.hpc.crg.es:5005/monstre/lims/$APP_NAME_BACK:$CI_COMMIT_SHORT_SHA
 
 deploy_containers:
+  only:
+    - master
   stage: deploy
   tags:
     - shell

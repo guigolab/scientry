@@ -1,6 +1,5 @@
 set -e
 
-printenv
 mongosh <<EOF
 
 use admin

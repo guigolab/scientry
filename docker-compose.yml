@@ -5,14 +5,12 @@ services:
   lims_db:
     image: mongo:6.0
     container_name: "${DB_HOST}"
+    restart: always
     env_file:
       - .env
     volumes:
      - /data/lims-data:/data/db
      - ./mongo-init.sh:/docker-entrypoint-initdb.d/mongo-init.sh
-
-    ports:
-      - "27013:${DB_PORT}"
     networks:
       - monstre
 
@@ -20,6 +18,23 @@ services:
     image: gitlab.hpc.crg.es:5005/monstre/lims/lims_server
     container_name: ${API_HOST}
     restart: always
+    # /lims/api goes straight to Flask: through the Next site every upload would sit in its memory.
+    # POST /lims/api/auth/login takes 30 a minute from one address: stops guessing, lets a class log in.
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.services.lims_api.loadBalancer.server.port=5000"
+      - "traefik.http.middlewares.lims_strip.stripprefix.prefixes=/lims"
+      - "traefik.http.routers.lims_api.rule=Host(`genome.crg.es`) && PathPrefix(`/lims/api`)"
+      - "traefik.http.routers.lims_api.tls=true"
+      - "traefik.http.routers.lims_api.entrypoints=web_https"
+      - "traefik.http.routers.lims_api.middlewares=lims_strip"
+      - "traefik.http.middlewares.lims_login_limit.ratelimit.average=30"
+      - "traefik.http.middlewares.lims_login_limit.ratelimit.period=1m"
+      - "traefik.http.middlewares.lims_login_limit.ratelimit.burst=30"
+      - "traefik.http.routers.lims_login.rule=Host(`genome.crg.es`) && Path(`/lims/api/auth/login`) && Method(`POST`)"
+      - "traefik.http.routers.lims_login.tls=true"
+      - "traefik.http.routers.lims_login.entrypoints=web_https"
+      - "traefik.http.routers.lims_login.middlewares=lims_login_limit,lims_strip"
     volumes:
       - ./project-spec.json:/server/project-spec.json
       - /data/lims-files:/server/files
@@ -32,6 +47,7 @@ services:
   # Traefik still PathPrefix(`/lims`); image must be built with BASE_PATH=/lims.
   lims_client:
     image: gitlab.hpc.crg.es:5005/monstre/lims/lims_client
+    restart: always
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.lims_client.rule=Host(`genome.crg.es`) && PathPrefix(`/lims`)"
@@ -47,11 +63,6 @@ services:
 
     networks:
       - monstre
-
-volumes:
-  mongodb-data:
-  node_modules:
-
 
 networks:
   monstre:
