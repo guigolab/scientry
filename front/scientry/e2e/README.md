@@ -52,7 +52,7 @@ periodically. Flow 11 temporarily rewrites `E2E_TARGET_USER`'s roles/projects on
 | 15-audit-fixes | `&`, `é` and `/` in names and ids, a 12 MB file, only edited fields are saved and checked, an export updates the same record, sorted pages, history days, renamed attribute, charts, keys and focus around dialogs, new password for a user |
 | 16-remaining-flows | Every filter rule, export options, paging, the grid, deleting parents with their children, charts, model editor, project archive and delete, project form and picker, images and PDF, users, history, theme, old addresses; two people in one record, slow answers, failed requests, a short network failure |
 
-> Status: all 75 tests passed on 2026-12-29 on a copy of the development app; 73 of them (without the two newest) also on the running one and on a copy of the production setup (Mongo 6, Python 3.7, Traefik, website under `/lims`). On that second copy one sign-in passed only on the second try: a Docker container had started in that second.
+> Status: all 75 tests passed on 2026-12-29, on a copy of the development app and on a copy of the production setup (Mongo 6, Python 3.7, Traefik, website under `/lims`).
 > One-command run: `e2e/run.sh` (compose stack from `docker-compose-E2E.yml`, `e2e/seed.mjs` fixtures, Next dev server, Playwright).
 > Set `E2E_CHROMIUM_PATH` to reuse an installed Chromium instead of downloading the build Playwright wants.
 > Do not start or stop Docker containers while the tests run: Chromium drops running requests when a network of the computer changes, and a test fails for no other reason.

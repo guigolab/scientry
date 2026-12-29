@@ -9,12 +9,23 @@ history, newest first. Older sections (audit of 2026-12-22): `git show 7484d2c:F
 
 1. **Rebuild the development containers** (`docker compose -f docker-compose-DEV.yml up -d --build`). The website on port 3000 is the old build;
    the server already runs the new code.
-2. **Push.** The new GitLab jobs have never run. A push of `dev` now only runs the tests; `master` is also built and deployed. GitLab reads these
-   rules from the pushed commit: a push of a branch without them still deploys production.
-3. **On the production server**, in this order (details: `docs/deployment.md`):
+2. **Push.** `dev` was never pushed: its commits exist on one computer only. A push of `dev` only runs the tests; `master` is also built and
+   deployed. GitLab reads these rules from the pushed commit: a push of a branch without them still deploys production. The new GitLab jobs have
+   never run there; their commands pass on a fresh copy of the branch.
+3. **Before the first push to `master`:** the guide has no way back for this first deployment, because the images that run now carry no commit id.
+   Give both a second name on the production server (`docker tag`).
+4. **On the production server**, in this order (details: `docs/deployment.md`):
    backup of the database and of `/data/lims-files`; `FLASK_ENV=production` and `THREADS=16` in the GitLab variable `ENV_FILE`; Traefik with
    `readTimeout=3600s` and not version 3.6.4 to 3.6.6; after the start `tools/migrate_db.py` with `indexes`, `values` and `passwords`, each with
    `--apply`, and `tools/check_models.py`.
+
+### To fix
+
+- **A login that runs out takes the typed text with it.** It ends 24 hours after the sign-in. Who saves a form after that lands on the login page,
+  and the form is gone afterwards. Tried with a login of 36 seconds.
+- **`front/scientry/e2e/run.sh` does not work.** All tests wait at "Checking your session...": the development server of Next.js 16.5 only accepts
+  `localhost`, and the script opens `127.0.0.1` (`E2E_BASE_URL`). Tried with `localhost`: works. It also uses the container names and ports of the
+  development app, so that has to be stopped first.
 
 ### To decide
 
@@ -44,13 +55,15 @@ history, newest first. Older sections (audit of 2026-12-22): `git show 7484d2c:F
 
 ### Not tested here
 
-The real GitLab jobs, the production server, its Traefik and its data, Safari, a real screen reader, Excel, a session that really runs out after
-24 hours, files over 60 MB. Firefox 157: only the main flows, once (sign in, records, filters, grid, import, export, chart picture, upload, delete).
+The real GitLab jobs, the production server, its Traefik and its data, going back to an earlier version, many users at once for a longer time,
+Safari, a real phone, a real screen reader, Excel. Firefox 157: only the main flows, once (sign in, records, filters, grid, import, export, chart picture, upload, delete).
 
 ## 2026-12-29: review of all changes
 
 Seven findings, all fixed. Each of the first five has a test that fails without its fix.
-Tests: server 902 passed on Python 3.7 and 3.13; website 95 unit tests; all 75 browser tests on a copy of the development app.
+Tests: server 902 passed on Python 3.7 and 3.13; website 95 unit tests; all 75 browser tests on a copy of the development app and on
+a copy of the production setup. There, a file of 700 MB also comes back unchanged, one over 1 GB is refused with a message, and the backup and restore
+commands of `docs/deployment.md` work.
 
 1. **Export and import made a second copy of a record** when a date in its id had no zeros (`2024-1-5`): the date got its zeros, the id did not.
    A date in the id now stays as it was typed, also in `tools/migrate_db.py values`.
