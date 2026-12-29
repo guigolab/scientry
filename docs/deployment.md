@@ -42,7 +42,7 @@ These values are different in production:
 | `FLASK_ENV` | `production` | The login cookie is then only sent over https. |
 | `PROCESSES`, `THREADS` | `4`, `16` | The server handles 4 × 16 requests at the same time. A long upload or import keeps one of them busy. |
 | `DB_PASS`, `MONGO_INITDB_ROOT_PASSWORD`, `JWT_SECRET_KEY` | long random texts, for example from `openssl rand -hex 32` | Whoever knows the secret key can log in as anybody. Changing it logs everybody out. |
-| `BASE_PATH` | `/lims` | The address of the website. It is built into the website image, so it must be the same as in `.gitlab-ci.yml`. |
+| `BASE_PATH` | `/lims` | The address of the website. It is built into the website image, so it must be the same as in the build command [below](#production). |
 
 These are optional:
 
@@ -51,8 +51,6 @@ These are optional:
 | `JWT_HOURS` | 24 | Hours until a user has to log in again |
 | `MAX_UPLOAD_MB` | 1024 | Largest upload |
 | `TSV_MAX_MB` | 100 | Largest TSV import |
-
-On the CRG server GitLab writes the `.env` file from its variable `ENV_FILE` at every deployment, so change the settings there.
 
 If there is no admin, the server creates one at start from `DB_USER` and `DB_PASS`; a failure is in the server log.
 
@@ -89,13 +87,15 @@ docker run --rm --volumes-from LIMS_DB mongo bash -c 'cp -a /data/db/. /var/lib/
 
 - Traefik on the Docker network `monstre`, with an https entry point named `web_https`. Change these names and `genome.crg.es` to yours.
 - The folders `/data/lims-data` (database) and `/data/lims-files` (uploaded files).
-- The two images. GitLab builds them on every push to `master` and then restarts the containers. Without access to that registry, build them under the same names:
+- The two images. Build them on the server. Their names still contain the address of GitLab, but nothing is downloaded from there:
 
 ```bash
 docker build -t gitlab.hpc.crg.es:5005/monstre/lims/lims_server ./server
 docker build --build-arg BASE_PATH=/lims --build-arg API_PROXY_TARGET=http://lims_server:5000 -t gitlab.hpc.crg.es:5005/monstre/lims/lims_client ./front/scientry
 docker compose up -d
 ```
+
+Nothing is deployed automatically. For every new version, get the code on the server (`git pull`) and run these commands again.
 
 ### Traefik
 
@@ -157,7 +157,7 @@ sudo certbot --nginx -d your-domain.com
 
 ### Backup
 
-The database port is not published, so the backup runs inside the container. Keep the file outside the folder that GitLab uses, a deployment removes unknown files there:
+The database port is not published, so the backup runs inside the container:
 
 ```bash
 docker exec LIMS_DB sh -c 'mongodump --archive --gzip --db "$DB_NAME" -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' > ~/lims-$(date +%F).archive.gz
@@ -172,7 +172,7 @@ docker exec -i LIMS_DB sh -c 'mongorestore --archive --gzip --drop -u "$MONGO_IN
 ### First start of a version from December 2026 or later
 
 1. **Make a backup before the update, and keep the old version** ([how](#go-back-to-the-version-from-before-december-2026)). The new server stores passwords as hashes, at the latest when a user logs in. That cannot be undone, and an older version cannot check them.
-2. Start the new version.
+2. Run `docker compose down` in the folder of the old version. Copy its `.env` into the folder of the new one, because the database keeps its passwords, and set `FLASK_ENV=production` and `THREADS=16` in it. Then build and start the new version ([how](#production)).
 3. Bring the stored data up to date. Without `--apply` each command only shows what it would do:
 
 ```bash
@@ -198,22 +198,17 @@ The models it lists keep working, with three exceptions:
 
 ### Go back to an earlier version
 
-Since December 2026 every image is also stored under the first 8 characters of its commit id (`git log --abbrev=8 --oneline` shows them). Give the images of that commit the name that `docker-compose.yml` uses, and start them:
+Get the code of that version (`git log --oneline` shows the ids), then build and start it like a new one ([how](#production)):
 
 ```bash
-VERSION=1a2b3c4d
-for image in lims_server lims_client; do
-  docker pull gitlab.hpc.crg.es:5005/monstre/lims/$image:$VERSION
-  docker tag gitlab.hpc.crg.es:5005/monstre/lims/$image:$VERSION gitlab.hpc.crg.es:5005/monstre/lims/$image
-done
-docker compose up -d
+git checkout 1a2b3c4d
 ```
 
-The next push to `master` deploys the newest version again. Old images fill the disk over time: `docker image prune -a --filter "until=720h"` deletes all images on that machine that are older than 30 days and not in use, also the ones named `before` (see below).
+Old images fill the disk over time: `docker image prune -a --filter "until=720h"` deletes all images on that machine that are older than 30 days and not in use, also the ones named `before` (see below).
 
 ### Go back to the version from before December 2026
 
-Its images have no such name, and they only work with their own `docker-compose.yml`. **Keep both before the first push to `master`.** On the production server, this command shows the folder that GitLab starts the containers from:
+It needs its own images and its own `docker-compose.yml`. **Keep both before you build the new version,** because the new images take over the names of the old ones. On the production server, this command shows the folder of the running version:
 
 ```bash
 docker inspect lims_server --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}'

@@ -9,15 +9,14 @@ history, newest first. Older sections (audit of 2026-12-22): `git show 7484d2c:F
 
 1. **Rebuild the development containers** (`docker compose -f docker-compose-DEV.yml up -d --build`). The website on port 3000 is the old build;
    the server already runs the new code.
-2. **Push.** `dev` was never pushed: its commits exist on one computer only. A push of `dev` only runs the tests; `master` is also built and
-   deployed. GitLab reads these rules from the pushed commit: a push of a branch without them still deploys production. The new GitLab jobs have
-   never run there; their commands pass on a fresh copy of the branch.
-3. **Before the first push to `master`,** on the production server: keep the folder and both images of the version that runs now. The commands are in
-   `docs/deployment.md`, "Go back to the version from before December 2026". After the push it is too late, and without them there is no way back.
-4. **On the production server**, in this order (details: `docs/deployment.md`):
-   backup of the database and of `/data/lims-files`; `FLASK_ENV=production` and `THREADS=16` in the GitLab variable `ENV_FILE`; Traefik with
-   `readTimeout=3600s` and not version 3.6.4 to 3.6.6; after the start `tools/migrate_db.py` with `indexes`, `values` and `passwords`, each with
-   `--apply`, and `tools/check_models.py`.
+2. **Put the new version live, then push.** `dev` was never pushed: its commits exist on one computer only. A push starts nothing: the GitLab pipeline
+   is deleted on `dev`, and GitHub only has a workflow for the documentation, on `master`. But the GitHub repository is public. Until the live version is
+   replaced, use a private repository for a second copy.
+3. **On the production server**, in this order (details: `docs/deployment.md`):
+   keep the folder and both images of the version that runs now ("Go back to the version from before December 2026"); backup of the database and of
+   `/data/lims-files`; stop the old version and take over its `.env`, with `FLASK_ENV=production` and `THREADS=16`; Traefik with `readTimeout=3600s`
+   and not version 3.6.4 to 3.6.6; build and start; then `tools/migrate_db.py` with `indexes`, `values` and `passwords`, each with `--apply`, and
+   `tools/check_models.py`.
 
 ### To decide
 
@@ -40,7 +39,7 @@ history, newest first. Older sections (audit of 2026-12-22): `git show 7484d2c:F
 
 - Remove the old Vue app (`client/`) when the new website has run in production for a while.
 - Python 3.7 of the server image gets no security updates any more. The tests also pass on 3.13.
-- Run the browser tests in GitLab. Today: `front/scientry/e2e/run.sh`.
+- No tests run automatically since the GitLab pipeline is gone. By hand: `server/tools/docker-test.sh`, `npm test` and `e2e/run.sh` in `front/scientry`.
 - Split `records/page.tsx` (1,700 lines). Print styles, a link to report a problem, a choice of columns, arrow keys in the grid, Ctrl+K.
 - `.github/workflows/docs.yml` also starts its publishing step for pull requests. It should only do that for `master`.
 - Next.js wants `middleware.ts` to be called `proxy.ts` in a later version.
@@ -48,9 +47,9 @@ history, newest first. Older sections (audit of 2026-12-22): `git show 7484d2c:F
 
 ### Not tested here
 
-The real GitLab jobs, the production server, its Traefik and its data, going back from one new version to another (the images come from GitLab), many
-users at once for a longer time, Safari, a real phone, a real screen reader, Excel. Firefox 157: only the main flows, once (sign in, records, filters,
-grid, import, export, chart picture, upload, delete).
+The production server, its Traefik and its data, the update by hand as a whole (building the images, starting the new version after the old one and the
+way back were each tried on a copy), many users at once for a longer time, Safari, a real phone, a real screen reader, Excel.
+Firefox 157: only the main flows, once (sign in, records, filters, grid, import, export, chart picture, upload, delete).
 
 ## 2026-12-29: second review (the six commits on `dev`)
 
