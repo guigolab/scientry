@@ -114,12 +114,11 @@ function EditableCell({
     )
   }
 
-  const type = field.type === "number" ? "number" : field.type === "date" ? "date" : "text"
   return (
     <Input
-      type={type}
+      // text for numbers and dates too: the wheel and the arrow keys change their own inputs, and half a value reads as ""
       aria-label={label}
-      placeholder={field.multi ? "comma, separated" : undefined}
+      placeholder={field.multi ? "comma, separated" : field.type === "date" ? "YYYY-MM-DD" : undefined}
       value={(localValue as string | number) ?? ""}
       onChange={(e) => commit(e.target.value)}
       className="h-8 border-0 focus-visible:ring-2 focus-visible:ring-primary"
@@ -175,8 +174,9 @@ export function RecordsEditModal({
         setHasMore(fetched.length > 0 && nextOffsetRef.current < total)
         setRecords((prev) => {
           if (!append) {
-            // Keep unsaved new rows on top across a refresh.
-            return [...prev.filter((r) => r._isNew), ...fetched]
+            // Rows with something unsaved stay on top across a refresh, as they are.
+            const unsaved = prev.filter((r) => r._isModified)
+            return [...unsaved, ...fetched.filter((r) => !unsaved.some((u) => u.item_id === r.item_id))]
           }
           const seen = new Set(prev.map((r) => r.item_id))
           return [...prev, ...fetched.filter((r) => !seen.has(r.item_id))]
@@ -209,24 +209,25 @@ export function RecordsEditModal({
     }
   }
 
-  // One debounce timer per (record, field), keyed by item_id so inserts/deletes never shift them.
-  const debounceTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
-  // (record, field) pairs that are scheduled or in flight; a row stays "modified" until its last one settles.
-  const pendingRef = useRef<Set<string>>(new Set())
+  // The newest save per (record, field), keyed by item_id so inserts/deletes never shift them. It stays until its text is
+  // stored, so also while it waits or when it was refused: a row with one left is "modified".
+  const saves = useRef<Record<string, ReturnType<typeof setTimeout>>>({})
+  // Saves run one after the other, or the older text of a cell could arrive last.
+  const queue = useRef(Promise.resolve())
 
   const patchRecord = useCallback((itemId: string, patch: Partial<EditableRecord>) => {
     setRecords((prev) => prev.map((r) => (r.item_id === itemId ? { ...r, ...patch } : r)))
   }, [])
 
-  const hasPending = (itemId: string) =>
-    Array.from(pendingRef.current).some((k) => k.startsWith(`${itemId}\u0000`))
+  const hasUnsaved = (itemId: string) => Object.keys(saves.current).some((cell) => cell.startsWith(`${itemId}\u0000`))
 
   const handleCellEdit = useCallback(
     (itemId: string, fieldKey: string, newValue: string | string[]) => {
       setRecords((prev) =>
         prev.map((r) => {
           if (r.item_id !== itemId || r[fieldKey] === newValue) return r
-          return { ...r, [fieldKey]: newValue, _isModified: true, _hasError: false }
+          // in a stored row another cell may still hold the refused value
+          return { ...r, [fieldKey]: newValue, _isModified: true, _hasError: r._hasError && !r._isNew }
         })
       )
 
@@ -234,39 +235,38 @@ export function RecordsEditModal({
       const record = records.find((r) => r.item_id === itemId)
       if (!record || record._isNew || record[fieldKey] === newValue) return
 
-      const timerKey = `${itemId}\u0000${fieldKey}`
-      pendingRef.current.add(timerKey)
-      if (debounceTimers.current[timerKey]) clearTimeout(debounceTimers.current[timerKey])
+      const cell = `${itemId}\u0000${fieldKey}`
+      clearTimeout(saves.current[cell])
 
-      debounceTimers.current[timerKey] = setTimeout(async () => {
-        delete debounceTimers.current[timerKey]
+      const save = setTimeout(() => {
         patchRecord(itemId, { _isSaving: true })
-        try {
-          await updateRecord(projectId, modelName, itemId, {
-            [fieldKey]: payloadValue(newValue),
-          })
-          pendingRef.current.delete(timerKey)
-          patchRecord(itemId, { _isSaving: false, _isModified: hasPending(itemId), _hasError: false })
-          onRecordsChange?.()
-        } catch (error) {
-          pendingRef.current.delete(timerKey)
-          notify.error(error)
-          patchRecord(itemId, { _isSaving: false, _hasError: true })
-        }
+        queue.current = queue.current.then(async () => {
+          try {
+            await updateRecord(projectId, modelName, itemId, {
+              [fieldKey]: payloadValue(newValue),
+            })
+            if (saves.current[cell] === save) delete saves.current[cell] // else a newer text is not stored yet
+            patchRecord(itemId, hasUnsaved(itemId) ? { _isSaving: false } : { _isSaving: false, _isModified: false, _hasError: false })
+            onRecordsChange?.()
+          } catch (error) {
+            notify.error(error)
+            patchRecord(itemId, { _isSaving: false, _hasError: true })
+          }
+        })
       }, SAVE_DEBOUNCE_MS)
+      saves.current[cell] = save
     },
     [records, projectId, modelName, onRecordsChange, patchRecord]
   )
 
-  // Drop pending timers when the modal closes/unmounts (the unsaved-changes confirm already warned).
-  useEffect(() => {
-    const timers = debounceTimers.current
-    const pending = pendingRef.current
-    return () => {
-      Object.values(timers).forEach(clearTimeout)
-      pending.clear()
-    }
-  }, [open])
+  // Drop unsaved cells when the modal closes/unmounts (the unsaved-changes confirm already warned).
+  useEffect(
+    () => () => {
+      Object.values(saves.current).forEach(clearTimeout)
+      saves.current = {}
+    },
+    [open]
+  )
 
   // Add new record (client-only until the row's Save is pressed)
   const handleAddRecord = useCallback(() => {

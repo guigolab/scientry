@@ -42,7 +42,7 @@ export function bucketStatsByMonth(stats: Record<string, number>): MonthlyPoint[
     const datePart = key.split(" ")[0] // strip time-of-day, keep "YYYY-MM-DD"
     const [year, month] = datePart.split("-")
     if (!year || !month) return
-    const monthKey = `${year}-${month}`
+    const monthKey = `${year}-${month.padStart(2, "0")}` // a date in a record id may have no zeros
     monthly[monthKey] = (monthly[monthKey] || 0) + count
   })
 

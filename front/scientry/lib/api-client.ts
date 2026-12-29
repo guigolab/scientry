@@ -32,8 +32,10 @@ export class ApiError extends Error {
   }
 }
 
-export function handleUnauthorized(): void {
-  if (typeof window === "undefined") return
+/** A 401: the login has run out. Opens the login page, unless typed text would be lost: a refused save, an open dialog, a new project. */
+export function handleUnauthorized(method = "GET"): ApiError {
+  const error = new ApiError("Your login has run out. Sign in in another tab, then try again here.", 401)
+  if (typeof window === "undefined" || method !== "GET" || document.querySelector('[role="dialog"]')) return error
   const base = PUBLIC_BASE_PATH
   const pathname = window.location.pathname
   const loginPrefix = `${base}/login`
@@ -41,10 +43,11 @@ export function handleUnauthorized(): void {
   const appPath =
     base && pathname.startsWith(base) ? pathname.slice(base.length) || "/" : pathname
   const redirect = encodeURIComponent(`${appPath}${window.location.search}` || "/")
-  if (!pathname.startsWith(loginPrefix)) {
+  if (!pathname.startsWith(loginPrefix) && appPath !== "/projects/new") {
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- runs outside React, and a full page load drops the data of the ended session
     window.location.href = `${loginPrefix}?redirect=${redirect}`
   }
+  return error
 }
 
 export type ApiFetchOptions = Omit<RequestInit, "headers"> & {
@@ -71,10 +74,7 @@ export async function apiFetch<T = unknown>(
   const response = await fetch(resolveUrl(path), { ...options, credentials: "include", headers })
 
   // A 401 of the login endpoint itself means wrong credentials: stay on the page and show the reason.
-  if (response.status === 401 && !path.startsWith("/api/auth/login")) {
-    handleUnauthorized()
-    throw new ApiError("Session expired, please sign in again", 401)
-  }
+  if (response.status === 401 && !path.startsWith("/api/auth/login")) throw handleUnauthorized(options.method)
 
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null) // not every error body is JSON

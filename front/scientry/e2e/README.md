@@ -1,6 +1,6 @@
 # Browser tests (Playwright)
 
-73 tests in 16 files. They use every page as admin, project manager, data manager and researcher, and run 92 % of the functions of the website.
+79 tests in 16 files. They use every page as admin, project manager, data manager and researcher, and run 92 % of the functions of the website.
 Not in the tests: cancel buttons, dropped files, some keys, and the messages for rare errors.
 
 ## Prerequisites
@@ -14,8 +14,8 @@ Not in the tests: cancel buttons, dropped files, some keys, and the messages for
 
 | Variable | Purpose |
 |---|---|
-| `E2E_BASE_URL` | Required to *run* tests (e.g. `http://127.0.0.1:3000`). If unset, every flow is skipped locally. |
-| `E2E_REQUIRED=1` | **Set this in CI.** Missing `E2E_BASE_URL`, credentials, fixtures or Node < 20 then FAIL the run instead of skipping. |
+| `E2E_BASE_URL` | Required to *run* tests (e.g. `http://localhost:3000`; the development server of Next.js does not accept `127.0.0.1`). If unset, every flow is skipped locally. |
+| `E2E_REQUIRED=1` | **Set this in CI.** Missing `E2E_BASE_URL`, credentials or fixtures then FAIL the run instead of skipping. |
 | `E2E_ADMIN_USER` / `E2E_ADMIN_PASSWORD` | Admin login |
 | `E2E_PM_USER` / `E2E_PM_PASSWORD` | Project manager, member of `E2E_PROJECT_ID` only (NOT of `E2E_OTHER_PROJECT_ID`) |
 | `E2E_DM_USER` / `E2E_DM_PASSWORD` | Data manager, member of `E2E_PROJECT_ID` |
@@ -49,11 +49,11 @@ periodically. Flow 11 temporarily rewrites `E2E_TARGET_USER`'s roles/projects on
 | 12-model-builder | Remove parent clears it; reserved/duplicate keys blocked inline; the identifier stays on its attribute while a name is typed; Enter in options, spaces in name |
 | 13-records-and-tsv | Blank/duplicate TSV headers; persistent failure panel; imported multi-select survives edit |
 | 14-phase2 | Selected records, keyword search, project edit, own password |
-| 15-audit-fixes | `&`, `é` and `/` in names and ids, a 12 MB file, only edited fields are saved and checked, an export updates the same record, sorted pages, history days, renamed attribute, charts, keys and focus around dialogs, new password for a user |
+| 15-audit-fixes | Numbers and dates change only by typing, the grid says "Saved" only when it is, a login that runs out, a corrected import file, `&`, `é` and `/` in names and ids, a 12 MB file, only edited fields are saved and checked, an export updates the same record, sorted pages, history days, renamed attribute, charts, keys and focus around dialogs, new password for a user |
 | 16-remaining-flows | Every filter rule, export options, paging, the grid, deleting parents with their children, charts, model editor, project archive and delete, project form and picker, images and PDF, users, history, theme, old addresses; two people in one record, slow answers, failed requests, a short network failure |
 
-> Status: all 75 tests passed on 2026-12-29, on a copy of the development app and on a copy of the production setup (Mongo 6, Python 3.7, Traefik, website under `/lims`).
-> One-command run: `e2e/run.sh` (compose stack from `docker-compose-E2E.yml`, `e2e/seed.mjs` fixtures, Next dev server, Playwright).
+> Status: all 79 tests passed on 2026-12-29, on a copy of the development app and on a copy of the production setup (Mongo 6, Python 3.7, Traefik, website under `/lims`).
+> One-command run: `e2e/run.sh` (compose stack from `docker-compose-E2E.yml`, `e2e/seed.mjs` fixtures, Next dev server, Playwright). Stop the development app first: it uses the same names and ports.
 > Set `E2E_CHROMIUM_PATH` to reuse an installed Chromium instead of downloading the build Playwright wants.
 > Do not start or stop Docker containers while the tests run: Chromium drops running requests when a network of the computer changes, and a test fails for no other reason.
 
@@ -63,7 +63,7 @@ periodically. Flow 11 temporarily rewrites `E2E_TARGET_USER`'s roles/projects on
 cd front/scientry
 npm install
 npx playwright install chromium
-export E2E_BASE_URL=http://127.0.0.1:3000
+export E2E_BASE_URL=http://localhost:3000
 export E2E_ADMIN_USER=... E2E_ADMIN_PASSWORD=...
 export E2E_PROJECT_ID=... E2E_MODEL_NAME=...
 npm run test:e2e

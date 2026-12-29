@@ -559,8 +559,7 @@ function uploadForm(path: string, formData: FormData, done: string, onProgress?:
       }
 
       if (xhr.status === 401) {
-        handleUnauthorized()
-        reject(new ApiError("Session expired, please sign in again", 401))
+        reject(handleUnauthorized("POST"))
         return
       }
 
@@ -572,8 +571,8 @@ function uploadForm(path: string, formData: FormData, done: string, onProgress?:
       resolve(extractMessage(body, done))
     }
 
-    // The server closes the connection on a file over its limit, which the browser reports like a network failure.
-    xhr.onerror = () => reject(new ApiError("Upload failed: the connection was lost, or the file is larger than the server accepts", 0))
+    // The browser reports all three alike: the server closes the connection on a file over its limit, and a changed file is not sent.
+    xhr.onerror = () => reject(new ApiError("Upload failed: the connection was lost, the file is larger than the server accepts, or it was changed after you chose it", 0))
     xhr.ontimeout = () => reject(new ApiError("Upload timed out", 0))
 
     xhr.send(formData)
@@ -742,10 +741,7 @@ export async function deleteLink(
 async function downloadBlob(path: string, filename: string): Promise<void> {
   const response = await fetch(resolveUrl(path), { method: "GET", credentials: "include" })
 
-  if (response.status === 401) {
-    handleUnauthorized()
-    throw new ApiError("Session expired, please sign in again", 401)
-  }
+  if (response.status === 401) throw handleUnauthorized()
 
   if (!response.ok) {
     let message = response.statusText || `Download failed (${response.status})`

@@ -160,11 +160,7 @@ export default function RecordsPage() {
 
   const currentModel = useMemo(() => {
     if (!schema) return null
-    return (
-      schema.models.find(
-        (m) => m.name === modelName || m.name.toLowerCase() === modelName.toLowerCase()
-      ) || null
-    )
+    return schema.models.find((m) => m.name === modelName) ?? null
   }, [schema, modelName])
 
   const refModel = useMemo(() => {

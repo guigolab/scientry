@@ -312,7 +312,7 @@ export function TsvImportSheet({
                 <p>{importError}</p>
                 <p className="text-xs">
                   Rows before the failing one may already have been imported (the records list was refreshed).
-                  Fix the file and upload again; with &quot;Skip&quot; existing rows are left untouched.
+                  Fix the file, go back and choose it again; with &quot;Skip&quot; existing rows are left untouched.
                 </p>
               </div>
             </div>
@@ -381,7 +381,10 @@ export function TsvImportSheet({
                       type="file"
                       accept=".tsv,text/tab-separated-values"
                       className="sr-only"
-                      onChange={(e) => void handleFileChange(e.target.files?.[0] ?? null)}
+                      onChange={(e) => {
+                        void handleFileChange(e.target.files?.[0] ?? null)
+                        e.target.value = "" // or choosing the corrected file again changes nothing
+                      }}
                     />
                   </label>
                   {tsvColumns.length > 0 && (

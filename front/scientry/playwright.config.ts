@@ -17,7 +17,7 @@ export default defineConfig({
   reporter: [["list"]],
   timeout: 60_000,
   use: {
-    baseURL: baseURL || "http://127.0.0.1:3000",
+    baseURL: baseURL || "http://localhost:3000",
     trace: "on-first-retry",
     screenshot: "only-on-failure",
   },

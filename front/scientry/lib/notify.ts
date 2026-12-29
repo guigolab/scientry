@@ -1,5 +1,4 @@
 import { toast } from "sonner"
-import { ApiError } from "./api-client"
 
 /** Map common/low-signal fetch failures to actionable copy (§22.5). */
 function humanizeNetworkMessage(message: string): string {
@@ -24,10 +23,6 @@ export const notify = {
   },
 
   error(err: unknown) {
-    if (err instanceof ApiError && err.status === 401) {
-      toast.error("Session expired, please sign in again")
-      return
-    }
     if (err instanceof Error) {
       const message = humanizeNetworkMessage(err.message)
       toast.error(message, { id: message }) // several requests that fail together show one message

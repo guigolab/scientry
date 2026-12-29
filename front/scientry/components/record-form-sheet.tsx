@@ -269,8 +269,8 @@ export function RecordFormSheet({
                 ) : (
                   <Input
                     id={field.key}
-                    type={disabled ? "text" : field.type} // a date input shows nothing for 2024-1-5
-                    step={field.type === "number" ? "any" : undefined}
+                    // a date input shows nothing for 2024-1-5, and the mouse wheel changes a number input
+                    type={disabled || field.type === "number" ? "text" : field.type}
                     disabled={disabled}
                     value={value}
                     onChange={(e) => setValue(field.key, e.target.value)}

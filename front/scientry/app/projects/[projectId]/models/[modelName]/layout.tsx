@@ -73,13 +73,7 @@ function ModelLayoutContent({ children }: ModelLayoutProps) {
 
   const currentModel = useMemo(() => {
     if (!projectSchema) return null
-    return (
-      projectSchema.models.find((m) => m.name === modelName) ||
-      projectSchema.models.find(
-        (m) => m.name.toLowerCase() === modelName.toLowerCase()
-      ) ||
-      null
-    )
+    return projectSchema.models.find((m) => m.name === modelName) ?? null
   }, [projectSchema, modelName])
 
   const totalRecords = (currentModel && projectLookup?.[currentModel.name]) || 0

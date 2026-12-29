@@ -53,13 +53,7 @@ export default function ModelDetailsPage() {
 
   const currentModel = useMemo(() => {
     if (!projectSchema) return null
-    return (
-      projectSchema.models.find((m) => m.name === modelName) ||
-      projectSchema.models.find(
-        (m) => m.name.toLowerCase() === modelName.toLowerCase()
-      ) ||
-      null
-    )
+    return projectSchema.models.find((m) => m.name === modelName) ?? null
   }, [projectSchema, modelName])
 
   // Shared with the model layout's nav badge via the same SWR key — reuses the cached response
