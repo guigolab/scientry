@@ -67,6 +67,10 @@ class TestValidateModel:
         del m[missing]
         assert schema.validate_model(m)
 
+    @pytest.mark.parametrize("key", ["fields", "id_format"])
+    def test_an_empty_text_is_not_a_list(self, key):
+        assert "fields and id_format must be lists" in schema.validate_model(self.good(**{key: ""}))
+
 
 class TestJsonschemaValidation:
     def test_collects_all_errors_with_path(self, permissive_schema):
@@ -81,7 +85,7 @@ class TestJsonschemaValidation:
         permissive_schema({"type": "object"})
         assert schema.jsonschema_validation({"a": 1}) == []
 
-    @pytest.mark.xfail(reason="server/project-spec.json (and -v2) are committed as 0-byte files, so "
+    @pytest.mark.xfail(reason="server/project-spec.json is committed as a 0-byte file, so "
                               "jsonschema_validation (and therefore create_project) raises JSONDecodeError "
                               "with the repository's own schema")
     def test_repo_spec_file_is_valid_json(self):
@@ -132,9 +136,9 @@ class TestCreateItemId:
     def test_skips_missing_and_empty(self):
         assert schema.create_item_id(["a", "b", "c"], {"a": "1", "b": "", "c": None}) == "1"
 
-    def test_numbers_are_stringified_but_zero_is_dropped(self):
+    def test_numbers_are_stringified_and_zero_counts(self):
         assert schema.create_item_id(["a"], {"a": 42}) == "42"
-        assert schema.create_item_id(["a", "b"], {"a": 0, "b": "x"}) == "x"  # characterisation
+        assert schema.create_item_id(["a", "b"], {"a": 0, "b": "x"}) == "0_x"
 
     def test_inherit_reference_id_prefix(self):
         assert schema.create_item_id(["a"], {"a": "1"}, "REF", True) == "REF_1"

@@ -1,10 +1,13 @@
 import os
 
 class BaseConfig(object):
-    MONGODB_DB = os.environ['DB_NAME']
-    MONGODB_HOST = os.environ['DB_HOST']
-    MONGODB_PORT = int(os.environ['DB_PORT'])
-    MONGODB_USERNAME = os.environ['DB_USER']
-    MONGODB_PASSWORD = os.environ['DB_PASS']
+    # arguments of mongoengine.connect, for the server and the tools
+    MONGODB = dict(
+        db=os.environ['DB_NAME'],
+        host=os.environ['DB_HOST'],
+        port=int(os.environ['DB_PORT']),
+        username=os.environ['DB_USER'],
+        password=os.environ['DB_PASS'],
+    )
     JWT_SECRET_KEY = os.environ['JWT_SECRET_KEY']
     PROPAGATE_EXCEPTIONS = True

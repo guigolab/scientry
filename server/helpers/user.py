@@ -10,8 +10,7 @@ def find_current_user():
     claims: the token lives for days and would keep demoted/removed users' privileges.
     """
     try:
-        claims = get_jwt()
-        username = claims.get('username') or (claims.get('sub') or {}).get('name')
+        username = get_jwt().get('username')
     except Exception:
         raise Unauthorized(description="Authenticate first")
     cached = g.get('_current_user')

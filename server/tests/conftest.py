@@ -19,7 +19,7 @@ if SERVER_DIR not in sys.path:
 import mongoengine  # noqa: E402
 import pytest  # noqa: E402
 from flask import Flask  # noqa: E402
-from flask_jwt_extended import JWTManager, create_access_token  # noqa: E402
+from flask_jwt_extended import JWTManager  # noqa: E402
 
 mongoengine.disconnect_all()
 mongoengine.connect("scientry_test", host="mongomock://localhost", uuidRepresentation="standard")

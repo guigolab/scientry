@@ -1,7 +1,8 @@
 from db.models import File, FileLink
-from werkzeug.exceptions import NotFound, Forbidden, BadRequest
-from db.enums import Roles, LinkType
+from werkzeug.exceptions import NotFound, Forbidden
+from db.enums import Roles
 from flask import send_file
+from ..links.link_service import parse_link_type
 import os
 import zipfile
 import tempfile
@@ -32,11 +33,7 @@ def download_protocol(hash, user=None, inline=False):
 
 def download_project_model_files(project_id, model_name, type):
     # Get all file links for the project and model
-    try:
-        link_type = LinkType(type)
-    except ValueError:
-        raise BadRequest(description=f"type must be one of {', '.join(t.value for t in LinkType)}")
-    links = list(FileLink.objects(project_id=project_id, model_name=model_name, type=link_type))
+    links = list(FileLink.objects(project_id=project_id, model_name=model_name, type=parse_link_type(type)))
     if not links:
         raise NotFound(description=f"No files found for project {project_id} and model {model_name}")
     files = {f.hash: f for f in File.objects(hash__in=[link.hash for link in links])}

@@ -1,6 +1,5 @@
-# Test-only dependencies. Install into a venv OUTSIDE the repo; do NOT use the pinned requirements.txt as-is:
-# Flask==2.2.2 with Werkzeug==2.2.2 does not import cleanly on a modern interpreter (see tests/README in report).
-# Versions below are the ones the suite was developed against (Python 3.12).
+# For the tests only; install into a venv OUTSIDE the repo. The pinned versions are those of requirements.txt, which also
+# has uWSGI (needs a compiler, and the tests do not use it). Only here: mongomock and pytest.
 Flask==2.2.5
 Werkzeug==2.2.3
 Flask-RESTful==0.3.9
@@ -10,7 +9,6 @@ mongoengine==0.26.0
 pymongo==4.3.3
 mongomock==4.3.0; python_version >= "3.8"
 mongomock==4.1.2; python_version < "3.8"
-Flask-Cors==3.0.10
 PyYAML
 jsonschema==4.17.3
 pytest>=7,<8; python_version < "3.8"

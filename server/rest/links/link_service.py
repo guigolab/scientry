@@ -1,29 +1,49 @@
 from helpers import data, files as file_helper, links as link_helper, user as user_helper
 from db.enums import Actions, DocumentTypes, LinkType
 from db.models import File, FileLink
-from ..audit.audit_service import create_audit_log
+from ..audit.audit_service import create_audit_log, create_audit_logs
+from ..record.records_service import get_model
+from mongoengine.errors import NotUniqueError
 from mongoengine.queryset.visitor import Q
-from werkzeug.exceptions import BadRequest, NotFound, Conflict
+from werkzeug.exceptions import BadRequest, NotFound, Conflict, HTTPException, InternalServerError
 from werkzeug.utils import secure_filename
+import logging
 import os
+
+log = logging.getLogger(__name__)
 
 FILE_FOLDER = os.getenv('FILES_FOLDER')
 TSV_FIELDS = ['name', 'description', 'project_id', 'model_name', 'path']
 
 def upload_links(project_id, model_name, files, metadata):
-        user = user_helper.get_current_user()
+    """Save the files that were sent together: all of them, or none when one cannot be saved."""
+    user = user_helper.get_current_user()
+    get_model(project_id, model_name)
+    if not files:
+        raise BadRequest(description="No file was sent (they belong under the name files)")
+    links = []
+    try:
         for index, file in enumerate(files):
-            try:
-                name, description, type = link_helper.process_payload(metadata, index)
-                if not all([name, type]):
-                    raise BadRequest(description=f"Name or type of {file.filename} is/are missing")
-    
-                upload_link(project_id, model_name, file, name, type, user.name, description)
+            name, description, type = link_helper.process_payload(metadata, index)
+            if not all([name, type]):
+                raise BadRequest(description="Name or type is/are missing")
+            links.append(upload_link(project_id, model_name, file, name, type, user.name, description))
+        create_audit_logs(
+            dict(user=user.name, action=Actions.CREATE, document_type=DocumentTypes.FILE_LINK, document_id=link.hash,
+                 project_id=project_id, new_object=link.to_mongo().to_dict())
+            for link in links
+        )
+    except Exception as e:
+        for link in links:
+            link.delete()
+            delete_unbound_file(link.hash)
+        if isinstance(e, HTTPException):
+            e.description = f"Error processing file {file.filename}: {e.description}"
+            raise
+        log.exception("Could not save %s for %s of %s", file.filename, model_name, project_id)
+        raise InternalServerError(description=f"{file.filename} could not be saved")  # the reason can hold a path: only for the log
 
-            except Exception as e:
-                raise BadRequest(description=f"Error processing file {file.filename}: {str(e)}")
-
-        return {"message": "Files uploaded"}
+    return {"message": "Files uploaded"}
 
 
 def parse_link_type(type):
@@ -33,38 +53,30 @@ def parse_link_type(type):
         raise BadRequest(description=f"type must be one of {', '.join(t.value for t in LinkType)}")
 
 def upload_link(project_id, model_name, file, name, type,username, description=None):
+    """Store one file and link it to the model. Returns the link; its history entry is written by `upload_links`."""
     parse_link_type(type)  # before anything is written to disk
-    query = link_helper.create_link_query(project_id, model_name, name, type)
+    already_exists = Conflict(description=f"A {type} with name {name} already exists in {model_name} of {project_id}")
+    if FileLink.objects(**link_helper.create_link_query(project_id, model_name, name, type)).first():
+        raise already_exists
 
-    if FileLink.objects(**query).first():
-        raise Conflict(description=f"A {type} with name {name} already exists in {model_name} of {project_id}")
-    
-    ##process and store file
-    filename = secure_filename(file.filename)
     file_hash = file_helper.compute_file_hash(file)
-    storage_path, ext = save_link(file, file_hash, filename)
-
-    # save link to project/model
-    link = FileLink(
-        hash=file_hash,
-        name=name,
-        description=description,
-        created_by=username,
-        extension=ext,
-        model_name=model_name,
-        project_id=project_id,
-        type=type
-    ).save()
-
-    create_audit_log(
-        user=username,
-        action=Actions.CREATE,
-        document_type=DocumentTypes.FILE_LINK,
-        document_id=link.hash,
-        project_id=project_id,
-        new_object=link.to_mongo().to_dict()
-    )   
-    return f"Protocol {name} created"
+    try:
+        ext = save_link(file, file_hash, secure_filename(file.filename))
+        return FileLink(
+            hash=file_hash,
+            name=name,
+            description=description,
+            created_by=username,
+            extension=ext,
+            model_name=model_name,
+            project_id=project_id,
+            type=type
+        ).save()
+    except Exception as e:
+        delete_unbound_file(file_hash)
+        if isinstance(e, NotUniqueError):
+            raise already_exists  # somebody else took the name since we looked
+        raise
 
 def get_links(args):
     query = { **args}
@@ -87,29 +99,37 @@ def get_project_model_links(project_id, model_name, args):
     return get_links(query)
     
 def save_link(file, hash, filename):
+    """Store the content of a file, once for each hash. Returns its extension."""
     ext = os.path.splitext(filename)[1].lower().lstrip(".")
-    hash_prefix = hash[:2]
-    storage_dir = os.path.join(FILE_FOLDER, hash_prefix)
-    os.makedirs(storage_dir, exist_ok=True)
+    if File.objects(hash=hash).first():
+        return ext
 
-    storage_filename = f"{hash}.{ext}"
-    storage_path = os.path.join(storage_dir, storage_filename)
-    protocol = File.objects(hash=hash).first()
-    if not protocol:
-        # Save file to disk
+    storage_dir = os.path.join(FILE_FOLDER, hash[:2])
+    os.makedirs(storage_dir, exist_ok=True)
+    storage_path = os.path.join(storage_dir, f"{hash}.{ext}")
+    try:
         file.save(storage_path)
-        # Create protocol metadata
-        protocol = File(
+        File(
             original_filename=filename,
             hash=hash,
             extension=ext,
             content_type=file.content_type,
             path=storage_path,
-        )
-        protocol.save()
-    return storage_path, ext
+        ).save()
+    except NotUniqueError:
+        pass  # somebody else stored the same content since we looked
+    except Exception:
+        if os.path.exists(storage_path) and not File.objects(hash=hash).first():
+            os.remove(storage_path)  # half written, and nobody else stored the same content meanwhile
+        raise
+    return ext
 
 def delete_unbound_file(hash):
+    """Remove a stored file that no link uses.
+
+    shortcut: an upload of the same content that found the file but has not saved its link yet would lose it, lock per
+    hash if that ever happens.
+    """
     if FileLink.objects(hash=hash).count():
         return
     
@@ -127,7 +147,7 @@ def delete_unbound_file(hash):
         dir_path = os.path.dirname(storage_path)
         base_dir = os.path.abspath(FILE_FOLDER)  
 
-        while os.path.abspath(dir_path).startswith(base_dir):
+        while os.path.abspath(dir_path).startswith(base_dir + os.sep):  # never the files folder itself
             try:
                 os.rmdir(dir_path)  # removes dir only if empty
                 dir_path = os.path.dirname(dir_path)  # go one level up
@@ -135,16 +155,12 @@ def delete_unbound_file(hash):
                 break  # Directory not empty or cannot be removed
 
         file_to_delete.delete()
-    except Exception as e:
-        print(f"Error while deleting protocol file or directory: {e}")
+    except Exception:
+        log.exception("Could not delete the stored file %s", storage_path)
 
 def delete_link(project_id, model_name, name, type):
     user = user_helper.get_current_user()
-    link_type = parse_link_type(type)
-    query = data.project_model_query(project_id, model_name)
-    query['type'] = link_type
-    query['name'] = name
-    link_to_delete = FileLink.objects(**query).first()
+    link_to_delete = FileLink.objects(**link_helper.create_link_query(project_id, model_name, name, parse_link_type(type))).first()
     if not link_to_delete:
         raise NotFound(description=f"Link {name} not found for {model_name} of {project_id}")
     
@@ -162,4 +178,4 @@ def delete_link(project_id, model_name, name, type):
     #handle protocol_storage
     delete_unbound_file(hash)
 
-    return f"Protocol {name} succesfully deleted"
+    return f"Protocol {name} successfully deleted"

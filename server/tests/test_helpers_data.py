@@ -5,10 +5,11 @@ import json
 from datetime import datetime
 
 import pytest
+from bson import ObjectId
 from mongoengine.queryset.visitor import Q
 from werkzeug.exceptions import BadRequest
 
-from db.models import ResearchItem
+from db.models import ResearchItem, ResearchModel
 from helpers import data as d
 from helpers import tsv as tsvh
 
@@ -32,7 +33,7 @@ class TestSmallHelpers:
         assert d.get_pagination({}) == (10, 0)
 
     def test_get_pagination_garbage(self):
-        with pytest.raises(ValueError):
+        with pytest.raises(BadRequest, match="whole numbers"):
             d.get_pagination({"limit": "abc"})
 
     def test_get_sort(self):
@@ -51,8 +52,8 @@ class TestSmallHelpers:
 
 class TestCreateQuery:
     def test_plain_and_empty_values(self):
-        q, qq = d.create_query({"a": "1", "b": "", "c": None}, None)
-        assert q == {"a": "1"} and qq is None
+        q, qq = d.create_query({"a": "x", "b": "", "c": None}, None)
+        assert q == {"a": "x"} and qq is None
 
     def test_booleans(self):
         q, _ = d.create_query({"archived": "false", "ok": "true"}, None, boolean_fields=("archived", "ok"))
@@ -97,7 +98,6 @@ class TestCreateQuery:
         assert qq.query == {"d__gte": "2024-01-01"}
 
     def test_range_comma_decimal_is_not_converted(self):
-        # characterisation: add_range_filter has a ',' branch but validate_number("1,5") is False, so it is dead
         _, qq = d.create_query({"n__gt": "1,5"}, None)
         assert qq.query == {"n__gt": "1,5"}
 
@@ -110,6 +110,14 @@ class TestCreateQuery:
         from werkzeug.exceptions import BadRequest
         with pytest.raises(BadRequest):
             d.create_query({key: "x"}, None)
+
+    @pytest.mark.parametrize("key", ["nope", "nope__in", "2024"])
+    def test_unknown_filter_on_fixed_fields_is_named_before_the_query_runs(self, key):
+        with pytest.raises(BadRequest, match=f"Invalid filter.*{key.partition('__')[0]}"):
+            d.query_documents(ResearchModel, {key: "x"})
+
+    def test_range_in_another_number_notation(self):
+        assert d.create_query({"n__gt": "1e3"}, None)[1].query == {"n__gt": 1000.0}
 
 
 class TestCreateTsv:
@@ -201,6 +209,36 @@ class TestGenerateResponse:
         assert asc == ["i0", "i1", "i2", "i3", "i4"] and desc == asc[::-1]
 
 
+class TestPages:
+    """Pages of a list never repeat or miss a row, whatever the order the database finds the rows in."""
+
+    @pytest.mark.parametrize("sort", [(), ("same", "asc"), ("same", "desc")])
+    def test_rows_without_an_order_of_their_own_are_ordered_by_id(self, sort):
+        for i in (3, 0, 5, 1, 4, 2):
+            item(f"i{i}", id=ObjectId(f"{i:024x}"), same="x")
+        found = []
+        for offset in (0, 2, 4):
+            items, _ = d.query_documents(ResearchItem, {}, None, *sort)
+            found += json.loads(d.generate_response("json", None, items, 2, offset)[0])["data"]
+        assert [row["item_id"] for row in found] == ["i0", "i1", "i2", "i3", "i4", "i5"]
+
+
+@pytest.mark.parametrize("text", ["=1+1", "+4_fridge", "-5 degrees", "@x", "'=1", "''-a", "'-5", "-5", "-80C", "'quoted'", "it's",
+                                  "+", "'+", "+/-", "=\n1+1"])
+def test_an_exported_text_comes_back_from_an_import_unchanged(text):
+    assert d.from_spreadsheet(d.spreadsheet_safe(text)) == text
+
+
+@pytest.mark.parametrize("text", ["+", "-", "+/-", "-/-", "="])
+def test_signs_without_a_letter_or_a_digit_are_exported_as_they_are(text):   # strands and genotypes
+    assert d.spreadsheet_safe(text) == text
+
+
+@pytest.mark.parametrize("text", ["=A1", "-control", "+(1)", "=\n1+1"])
+def test_what_could_be_a_formula_gets_a_quote_in_front(text):
+    assert d.spreadsheet_safe(text) == "'" + text
+
+
 class TestTsvReaders:
     def test_dict_reader_basic_strips_header_keys(self):
         r = tsvh.generate_tsv_dict_reader(io.BytesIO(b" a \t b\n1\t2\n"))
@@ -239,7 +277,3 @@ class TestTsvReaders:
     def test_dict_reader_non_utf8_is_a_clear_bad_request(self):
         with pytest.raises(BadRequest, match="UTF-8"):
             tsvh.generate_tsv_dict_reader(io.BytesIO("a\té\n".encode("latin-1")))
-
-
-
-

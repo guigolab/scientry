@@ -2,8 +2,9 @@
 import json
 
 import pytest
+from bson import ObjectId
 from flask import jsonify
-from flask_jwt_extended import jwt_required
+from flask_jwt_extended import create_access_token, jwt_required
 from werkzeug.exceptions import BadRequest, Conflict, NotFound, Unauthorized
 
 from db.enums import Roles
@@ -16,7 +17,7 @@ from wrappers import admin, project_access, project_manager
 # ---------------------------------------------------------------- service layer
 class TestCreateUser:
     def test_ok(self, project):
-        msg, status = us.create_user({"name": "bob", "password": "x", "role": "researcher", "projects": ["p_1"]})
+        msg, status = us.create_user({"name": "bob", "password": "long-enough", "role": "researcher", "projects": ["p_1"]})
         assert status == 201 and msg == "bob correctly created"
         u = User.objects.get(name="bob")
         assert u.role == Roles.RESEARCHER and u.projects == ["p_1"]
@@ -34,11 +35,11 @@ class TestCreateUser:
     def test_duplicate_name_is_conflict(self, make_user):
         make_user("bob")
         with pytest.raises(Conflict, match="bob already exists"):
-            us.create_user({"name": "bob", "password": "x", "role": "admin"})
+            us.create_user({"name": "bob", "password": "long-enough", "role": "admin"})
 
     @pytest.mark.parametrize("role", ["superuser", None, ""])
     def test_invalid_or_missing_role(self, role):
-        data = {"name": "a", "password": "b"}
+        data = {"name": "a", "password": "long-enough"}
         if role is not None:
             data["role"] = role
         with pytest.raises(BadRequest):
@@ -46,8 +47,8 @@ class TestCreateUser:
         assert User.objects.count() == 0
 
     def test_password_is_not_stored_in_clear(self):
-        us.create_user({"name": "bob", "password": "s3cret", "role": "researcher"})
-        assert User.objects.get(name="bob").password != "s3cret"
+        us.create_user({"name": "bob", "password": "s3cret-word", "role": "researcher"})
+        assert User.objects.get(name="bob").password != "s3cret-word"
 
 
 class TestUpdateDeleteGet:
@@ -96,6 +97,19 @@ class TestUpdateDeleteGet:
         make_user("bob")
         _, rows = us.get_users()
         assert all(u.password is None for u in rows)
+
+    def test_get_users_the_newest_first(self):
+        ids = [ObjectId() for _ in range(3)]
+        for i in (2, 0, 1):
+            User(id=ids[i], name=f"u{i}", password="x", role=Roles.RESEARCHER).save()
+        assert [us.get_users(offset=i, limit=1)[1][0].name for i in range(3)] == ["u2", "u1", "u0"]
+        assert [u.name for u in us.get_users(offset="-1", limit="0")[1]] == ["u2"]      # clamped as in every other list
+
+    def test_rename_to_a_name_that_is_taken_is_a_conflict(self, make_user):
+        make_user("bob")
+        make_user("amy")
+        with pytest.raises(Conflict, match="amy already exists"):
+            us.update_user("bob", {"name": "amy"})
 
     def test_update_rejects_unknown_keys(self, make_user):
         make_user("bob")
@@ -206,11 +220,29 @@ class TestAuthEndpoints:
         assert out.status_code == 200
         assert "access_token_cookie=;" in out.headers["Set-Cookie"]
 
+    def test_cookie_does_not_grow_with_the_projects(self, client, make_user):
+        make_user("bob", projects=[f"a_long_project_name_{i}_1.0" for i in range(110)])
+        r = client.post("/api/auth/login", json={"name": "bob", "password": "pw"})
+        assert max(len(c) for c in r.headers.getlist("Set-Cookie")) < 4096      # browsers drop a bigger one: no login
+        assert len(client.get("/api/auth/login").get_json()["projects"]) == 110
+
+    def test_cookie_of_the_version_before_still_works(self, app, client, make_user):
+        make_user("bob", Roles.RESEARCHER, projects=["p_1"])
+        with app.app_context():
+            token = create_access_token(identity={"name": "bob", "role": "researcher", "projects": ["p_1"]},
+                                        additional_claims={"role": "researcher", "username": "bob"})
+        client.set_cookie("localhost", "access_token_cookie", token)
+        assert client.get("/api/auth/login").get_json() == {"name": "bob", "role": "researcher", "projects": ["p_1"], "avatar": None}
+
     def test_login_wrong_password(self, client, make_user):
         make_user("bob")
         r = client.post("/api/auth/login", json={"name": "bob", "password": "nope"})
         assert r.status_code == 400 and "Wrong name or password" in r.get_json()["message"]
         assert "Set-Cookie" not in r.headers
+
+    @pytest.mark.parametrize("body", [[], None, "bob", {}])
+    def test_login_without_name_and_password(self, client, body):
+        assert client.post("/api/auth/login", json=body).status_code == 400
 
     def test_login_form_encoded(self, client, make_user):
         make_user("bob")
@@ -246,6 +278,11 @@ class TestUsersEndpointsRoles:
         assert client.get("/api/users").status_code == 401
         assert client.post("/api/users", json={}).status_code == 401
 
+    @pytest.mark.parametrize("path", ["/api/users", "/api/users/adm/projects"])
+    def test_unknown_parameters_are_ignored(self, client, login, make_user, path):
+        login(make_user("adm", Roles.ADMIN))
+        assert client.get(f"{path}?_=1&colour=red&name=x&actor=x&project_ids=x").status_code == 200
+
     def test_list_payload_has_no_passwords(self, client, login, make_user):
         login(make_user("adm", Roles.ADMIN))
         body = client.get("/api/users").get_json()
@@ -261,7 +298,7 @@ class TestUsersEndpointsRoles:
 
     def test_pm_can_create_regular_user(self, client, login, make_user):
         login(make_user("pm", Roles.PROJECTS_MANAGER))
-        r = client.post("/api/users", json={"name": "new", "password": "x", "role": "researcher"})
+        r = client.post("/api/users", json={"name": "new", "password": "long-enough", "role": "researcher"})
         assert r.status_code == 201 and User.objects.get(name="new").role == Roles.RESEARCHER
 
     def test_get_single_user(self, client, login, make_user):
@@ -272,13 +309,13 @@ class TestUsersEndpointsRoles:
 
     def test_pm_cannot_create_admin(self, client, login, make_user):
         login(make_user("pm", Roles.PROJECTS_MANAGER))
-        client.post("/api/users", json={"name": "evil", "password": "x", "role": "admin"})
+        client.post("/api/users", json={"name": "evil", "password": "long-enough", "role": "admin"})
         assert User.objects(name="evil", role=Roles.ADMIN).count() == 0
 
     def test_pm_cannot_modify_admin_or_self_promote(self, client, login, make_user):
         make_user("root", Roles.ADMIN, password="orig")
         login(make_user("pm", Roles.PROJECTS_MANAGER))
-        client.put("/api/users/root", json={"password": "pwned"})
+        client.put("/api/users/root", json={"password": "pwned-by-pm"})
         client.put("/api/users/pm", json={"role": "admin"})
         assert User.objects.get(name="root").password == "orig"
         assert User.objects.get(name="pm").role == Roles.PROJECTS_MANAGER
@@ -446,11 +483,11 @@ class TestWriteEndpointGates:
 # ---------------------------------------------------------------- hardening added with the fixes
 class TestPasswordsAndLegacyUpgrade:
     def test_created_user_can_log_in_and_stored_value_is_a_hash(self, client):
-        us.create_user({"name": "bob", "password": "s3cret", "role": "researcher"})
+        us.create_user({"name": "bob", "password": "s3cret-word", "role": "researcher"})
         stored = User.objects.get(name="bob").password
-        assert stored != "s3cret" and stored.startswith(("pbkdf2:", "scrypt:"))
-        assert client.post("/api/auth/login", json={"name": "bob", "password": "s3cret"}).status_code == 200
-        assert client.post("/api/auth/login", json={"name": "bob", "password": "S3CRET"}).status_code == 400
+        assert stored != "s3cret-word" and stored.startswith(("pbkdf2:", "scrypt:"))
+        assert client.post("/api/auth/login", json={"name": "bob", "password": "s3cret-word"}).status_code == 200
+        assert client.post("/api/auth/login", json={"name": "bob", "password": "S3CRET-WORD"}).status_code == 400
 
     def test_legacy_clear_text_password_is_verified_then_upgraded_in_place(self, client, make_user):
         make_user("old", Roles.RESEARCHER, password="legacy")  # stored in clear, as before the fix
@@ -464,14 +501,14 @@ class TestPasswordsAndLegacyUpgrade:
         assert client.post("/api/auth/login", json={"name": "old", "password": "legacy"}).status_code == 200
 
     def test_a_hash_cannot_be_used_as_the_password(self, client):
-        us.create_user({"name": "bob", "password": "s3cret", "role": "researcher"})
+        us.create_user({"name": "bob", "password": "s3cret-word", "role": "researcher"})
         stored = User.objects.get(name="bob").password
         assert client.post("/api/auth/login", json={"name": "bob", "password": stored}).status_code == 400
 
     def test_update_hashes_new_password_and_rejects_non_strings(self, make_user):
         make_user("bob")
-        us.update_user("bob", {"password": "new"})
-        assert User.objects.get(name="bob").password != "new"
+        us.update_user("bob", {"password": "long-enough"})
+        assert User.objects.get(name="bob").password != "long-enough"
         for bad in ({"password": 123}, {"password": ""}, {"projects": "p_1"}, {"role": {"$ne": ""}}):
             with pytest.raises(BadRequest):
                 us.update_user("bob", bad)
@@ -484,11 +521,23 @@ class TestPasswordsAndLegacyUpgrade:
             us.update_user("root", {"projects": []}, actor=pm)
         with pytest.raises(Forbidden):
             us.create_user({"name": "x", "password": "y", "role": "admin"}, actor=pm)
-        assert us.create_user({"name": "x", "password": "y", "role": "researcher"}, actor=pm)[1] == 201
+        assert us.create_user({"name": "x", "password": "long-enough", "role": "researcher"}, actor=pm)[1] == 201
 
     def test_admin_can_create_admin(self, make_user):
         adm = make_user("root", Roles.ADMIN)
-        assert us.create_user({"name": "x", "password": "y", "role": "admin"}, actor=adm)[1] == 201
+        assert us.create_user({"name": "x", "password": "long-enough", "role": "admin"}, actor=adm)[1] == 201
+
+
+class TestPasswordLength:
+    @pytest.mark.parametrize("password,created,changed", [("7-signs", 400, 400), ("8--signs", 201, 200)])
+    def test_new_passwords_need_8_characters(self, client, login, make_user, password, created, changed):
+        make_user("bob")
+        login(make_user("root"))                                               # an older, shorter one still works
+        for r, expected in ((client.post("/api/users", json={"name": "new", "password": password, "role": "researcher"}), created),
+                            (client.put("/api/users/bob", json={"password": password}), created),
+                            (client.put("/api/users/root/password", json={"current_password": "pw", "new_password": password}), changed)):
+            assert r.status_code == expected
+            assert expected != 400 or "at least 8 characters" in r.get_json()["message"]
 
 
 class TestAuthorizationUsesTheDatabase:

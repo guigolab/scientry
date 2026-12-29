@@ -37,6 +37,12 @@ def test_get_stats_unwinds_lists():
     assert parse(st.get_stats("p_1", "sample", "tags", {}))["x"] == 2
 
 
+def test_a_number_and_the_same_number_as_text_are_counted_together():
+    for i, count in enumerate((5, "5", 5)):
+        ResearchItem(item_id=f"n{i}", model_name="sample", project_id="p_1", count=count).save()
+    assert parse(st.get_stats("p_1", "sample", "count", {}))["5"] == 3
+
+
 def test_get_stats_is_scoped_to_project():
     assert "zzz" not in parse(st.get_stats("p_1", "sample", "kind", {}))
 

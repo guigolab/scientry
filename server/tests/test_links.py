@@ -2,10 +2,11 @@
 import io
 import json
 import os
+from urllib.parse import quote
 
 import pytest
 from werkzeug.datastructures import FileStorage
-from werkzeug.exceptions import BadRequest, Conflict, NotFound
+from werkzeug.exceptions import BadRequest, Conflict, InternalServerError, NotFound
 
 from db.models import AuditLog, File, FileLink
 from rest.links import link_service as ls
@@ -20,13 +21,19 @@ def user(make_user, as_user):
     return as_user(make_user("linker"))
 
 
+def on_disk(files_dir):
+    return sorted(name for _, _, names in os.walk(files_dir) for name in names)
+
+
 def add(name="prot", type="protocols", content=b"data", filename="a.txt", model="sample", project_id="p_1", **kw):
     return ls.upload_link(project_id, model, upload(content, filename), name, type, "linker", **kw)
 
 
 class TestUploadLink:
-    def test_creates_file_link_audit(self, user, files_dir):
-        assert add(description="d") == "Protocol prot created"
+    def test_creates_file_link_audit(self, user, make_model, files_dir):
+        make_model("sample")
+        ls.upload_links("p_1", "sample", [upload()], {"metadata[0][name]": ["prot"], "metadata[0][type]": ["protocols"],
+                                                      "metadata[0][description]": ["d"]})
         link = FileLink.objects.get(name="prot")
         assert (link.project_id, link.model_name, link.created_by, link.extension, link.description) == \
                ("p_1", "sample", "linker", "txt", "d")
@@ -42,6 +49,26 @@ class TestUploadLink:
         with pytest.raises(Conflict, match="already exists"):
             add(content=b"other")
         assert FileLink.objects.count() == 1 and File.objects.count() == 1
+
+    def test_the_same_name_at_the_same_moment_is_a_conflict(self, user, monkeypatch, files_dir):
+        save = ls.save_link
+
+        def somebody_is_faster(*args):
+            monkeypatch.setattr(ls, "save_link", save)
+            add(content=b"theirs")
+            return save(*args)
+        monkeypatch.setattr(ls, "save_link", somebody_is_faster)
+        with pytest.raises(Conflict, match="already exists"):
+            add(content=b"mine")
+        assert on_disk(files_dir) == [f"{FileLink.objects.get().hash}.txt"] and File.objects.count() == 1
+
+    def test_a_file_that_cannot_be_registered_does_not_stay_on_disk(self, user, monkeypatch, files_dir):
+        def fails(self):
+            raise RuntimeError("disk full")
+        monkeypatch.setattr(File, "save", fails)
+        with pytest.raises(RuntimeError):
+            add()
+        assert on_disk(files_dir) == []
 
     def test_same_name_allowed_for_other_type_model_or_project(self, user):
         add()
@@ -78,6 +105,10 @@ class TestUploadLink:
 
 
 class TestUploadLinks:
+    @pytest.fixture(autouse=True)
+    def model(self, make_model):
+        make_model("sample")
+
     def md(self, **kw):
         base = {"metadata[0][name]": ["n0"], "metadata[0][type]": ["images"], "metadata[0][description]": ["d"],
                 "metadata[1][name]": ["n1"], "metadata[1][type]": ["protocols"]}
@@ -96,20 +127,38 @@ class TestUploadLinks:
             ls.upload_links("p_1", "sample", [upload(b"1", "a.png")], md)
         assert FileLink.objects.count() == 0
 
-    def test_conflict_is_reported_as_bad_request(self, user):
+    def test_a_name_that_is_taken_is_a_conflict_naming_the_file(self, user):
         add("n0", "images")
-        with pytest.raises(BadRequest, match="already exists"):  # characterisation: 409 is downgraded to 400
+        with pytest.raises(Conflict) as error:
             ls.upload_links("p_1", "sample", [upload(b"1", "a.png")], self.md())
+        assert error.value.description == "Error processing file a.png: A images with name n0 already exists in sample of p_1"
 
-    def test_partial_failure_keeps_first_files(self, user):
-        md = self.md()
-        del md["metadata[1][type]"]
-        with pytest.raises(BadRequest):
-            ls.upload_links("p_1", "sample", [upload(b"1", "a.png"), upload(b"2", "b.pdf")], md)
-        assert list(FileLink.objects.scalar("name")) == ["n0"]
+    def test_files_sent_together_are_all_saved_or_none(self, user, files_dir):
+        add("older", content=b"1")   # has the same content as the first file: it must keep it
+        kept = on_disk(files_dir)
+        md = self.md(**{"metadata[2][name]": ["n2"]})   # the third one has no type
+        with pytest.raises(BadRequest, match="c.txt"):
+            ls.upload_links("p_1", "sample", [upload(b"1"), upload(b"2", "b.pdf"), upload(b"3", "c.txt")], md)
+        assert FileLink.objects.get().name == "older" and File.objects.count() == 1 and on_disk(files_dir) == kept
+        assert AuditLog.objects.count() == 0
 
-    def test_no_files_is_noop(self, user):
-        assert ls.upload_links("p_1", "sample", [], {}) == {"message": "Files uploaded"}
+    def test_nothing_stays_when_the_history_cannot_be_written(self, user, monkeypatch, caplog, files_dir):
+        def fails(entries):
+            raise RuntimeError("disk full")
+        monkeypatch.setattr(ls, "create_audit_logs", fails)
+        with pytest.raises(InternalServerError, match="b.pdf could not be saved"):
+            ls.upload_links("p_1", "sample", [upload(b"1", "a.png"), upload(b"2", "b.pdf")], self.md())
+        assert FileLink.objects.count() == File.objects.count() == 0 and on_disk(files_dir) == []
+        assert "RuntimeError: disk full" in caplog.text
+
+    def test_unknown_model_is_not_found(self, user, files_dir):
+        with pytest.raises(NotFound, match="ghost"):
+            ls.upload_links("p_1", "ghost", [upload()], self.md())
+        assert on_disk(files_dir) == []
+
+    def test_an_upload_without_a_file_is_refused(self, user):
+        with pytest.raises(BadRequest, match="No file"):
+            ls.upload_links("p_1", "sample", [], {})
 
 
 class TestDelete:
@@ -117,9 +166,14 @@ class TestDelete:
         add()
         h = FileLink.objects.first().hash
         path = File.objects.first().path
-        assert ls.delete_link("p_1", "sample", "prot", "protocols") == "Protocol prot succesfully deleted"
+        assert ls.delete_link("p_1", "sample", "prot", "protocols") == "Protocol prot successfully deleted"
         assert FileLink.objects.count() == 0 and File.objects.count() == 0
         assert not os.path.exists(path) and not os.path.exists(os.path.dirname(path))
+
+    def test_the_files_folder_itself_stays_when_the_last_file_goes(self, user, files_dir):
+        add()
+        ls.delete_link("p_1", "sample", "prot", "protocols")
+        assert os.listdir(files_dir) == []   # empty, but still there: migrate_db.py writes its backup into it
 
     def test_shared_file_survives_until_last_link_is_gone(self, user):
         add("one")
@@ -154,6 +208,23 @@ class TestDelete:
         h = FileLink.objects.first().hash
         ls.delete_unbound_file(h)
         assert File.objects.count() == 1 and os.path.exists(File.objects.first().path)
+
+    def test_a_file_that_cannot_be_deleted_is_logged(self, user, monkeypatch, caplog):
+        add()
+
+        def fails(path):
+            raise PermissionError("not yours")
+        monkeypatch.setattr(os, "remove", fails)
+        ls.delete_link("p_1", "sample", "prot", "protocols")
+        assert "PermissionError: not yours" in caplog.text and File.objects.count() == 1
+
+    @pytest.mark.parametrize("name", ["a/b", "/a", "a//b", "50% c"])
+    def test_a_name_that_needs_quoting(self, user, client, login, name):
+        login(user)
+        add("a")
+        add(name)
+        assert client.delete("/api/projects/p_1/models/sample/links/protocols/" + quote(name, safe="")).status_code == 201
+        assert list(FileLink.objects.scalar("name")) == ["a"]
 
     def test_delete_is_audited(self, user):
         add()

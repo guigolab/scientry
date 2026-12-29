@@ -2,8 +2,11 @@ from db.models import AuditLog
 from db.enums import Actions, DocumentTypes
 from helpers import data
 from datetime import datetime, timezone
-from mongoengine.queryset.visitor import Q
-from werkzeug.exceptions import BadRequest
+from mongoengine.errors import InvalidQueryError, ValidationError
+from werkzeug.exceptions import BadRequest, HTTPException
+import logging
+
+log = logging.getLogger(__name__)
 
 TIMESTAMP_FILTERS = ('timestamp__gte', 'timestamp__lte', 'timestamp__gt', 'timestamp__lt')
 
@@ -20,61 +23,48 @@ def parse_timestamp(value):
 
 def get_audit_logs(args):
     try:
-        query_args = dict(**args)
+        query = {**args}
+        limit, offset = data.get_pagination(query)
+        sort_column, sort_order = data.get_sort(query)
+        document_id = query.pop('document_id', None)
+        for key in query:
+            data.check_filter_key(key)
         for key in TIMESTAMP_FILTERS:
-            if key in query_args:
-                value = query_args.pop(key)
-                if value:  # an empty filter box means no filter
-                    query_args[key] = parse_timestamp(value)
-        for key in query_args:
-            if key not in ('limit', 'offset', 'sort_column', 'sort_order', 'document_id'):
-                data.check_filter_key(key)
-        project_ids = query_args.pop('project_id__in', None)
+            value = query.pop(key, None)
+            if value:  # an empty filter box means no filter
+                query[key] = parse_timestamp(value)
+        project_ids = query.pop('project_id__in', None)
         if project_ids:
-            project_ids = project_ids.split(',')
-            query_args['project_id__in'] = project_ids
-        document_id = query_args.pop('document_id', None)
-        limit, offset = data.get_pagination(query_args)
-        sort_column, sort_order = data.get_sort(query_args)
+            query['project_id__in'] = project_ids.split(',')
 
-        q_query = None
+        logs = AuditLog.objects(**query)
         if document_id:
-            q_query = Q(document_id__icontains=document_id)
+            logs = logs.filter(document_id__icontains=document_id)
 
-        logs = AuditLog.objects(**query_args)
-        
-        if q_query:
-            logs = logs.filter(q_query)
+        # an import writes its rows at almost the same time: only with the id every row is on one page and only one.
+        # In the same direction, so that the (timestamp, id) index serves it
+        sign = '-' if sort_order == 'desc' else ''
+        logs = logs.order_by(sign + (sort_column or 'id'), sign + 'id')
 
-        if sort_column and sort_order:
-            sort = '-' + sort_column if sort_order == 'desc' else sort_column
-            logs = logs.order_by(sort)
-
-        total = logs.count()
-        response = dict(total=total, data=list(logs.skip(offset).limit(limit).as_pymongo()))
+        response = dict(total=logs.count(), data=list(logs.skip(offset).limit(limit).as_pymongo()))
         return data.dump_json(response), "application/json"
 
-    except BadRequest:
+    except HTTPException:
         raise
+    except (InvalidQueryError, ValidationError, ValueError) as e:  # an unknown filter, a text as limit
+        raise BadRequest(description=str(e))
     except Exception as e:
-        print(e)
+        log.exception("The history could not be read")
         raise BadRequest(description=str(e))
 
 def get_project_audit_logs(project_id, args):
-    # Create a mutable copy of args
-    query_args = dict(args)
-    query_args['project_id'] = project_id
-    return get_audit_logs(query_args)
+    return get_audit_logs({**args, 'project_id': project_id})
 
 def get_document_audit_logs(document_type, document_id, args):
-    # Create a mutable copy of args
-    query_args = dict(args)
-    query_args['document_type'] = document_type
-    query_args['document_id'] = document_id
-    return get_audit_logs(query_args)
+    return get_audit_logs({**args, 'document_type': document_type, 'document_id': document_id})
 
 def create_audit_log(user: str, action: Actions, document_type: DocumentTypes, 
-                    document_id: str, project_id: str, previous_object: dict = None, 
+                    document_id: str, project_id: str = None, previous_object: dict = None,
                     new_object: dict = None, changes: dict = None, metadata: dict = None):
     """
     Create an audit log entry for a document operation.
@@ -84,7 +74,7 @@ def create_audit_log(user: str, action: Actions, document_type: DocumentTypes,
         action: The type of action (CREATE, UPDATE, DELETE, etc.)
         document_type: The type of document being modified
         document_id: The ID of the document
-        project_id: The project context
+        project_id: The project context (none for a user account: such entries are for admins only)
         previous_object: The previous state of the document (for updates/deletes)
         new_object: The new state of the document (for creates/updates)
         changes: Specific changes made (for updates)

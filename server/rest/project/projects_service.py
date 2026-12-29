@@ -2,11 +2,14 @@ from db.models import ResearchProject,ResearchModel,ResearchItem,FileLink,User,A
 from mongoengine.queryset.visitor import Q
 from mongoengine.errors import NotUniqueError
 from werkzeug.exceptions import NotFound,Conflict,BadRequest
-from helpers import schema, user as user_helper
+from helpers import data as data_helper, schema, user as user_helper
 from ..audit.audit_service import create_audit_log, create_audit_logs
 from db.enums import Actions, DocumentTypes
 from ..lookup import lookup_service
 from ..links import link_service
+import logging
+
+log = logging.getLogger(__name__)
 
 def get_project(project_id):
     project = ResearchProject.objects(project_id=project_id).first()
@@ -14,19 +17,19 @@ def get_project(project_id):
         raise NotFound(description=f"Project: {project_id} not found!")
     return project
 
-def archive_project(project_id):
+def archive_project(project_id, archived=True):
     project = get_project(project_id)
     user = user_helper.get_current_user()
     
     # Store previous state for audit log
     previous_state = project.to_mongo().to_dict()
     
-    project.modify(archived=True)
+    project.modify(archived=archived)
     
     # Create audit log
     create_audit_log(
         user=user.name,
-        action=Actions.ARCHIVE,
+        action=Actions.ARCHIVE if archived else Actions.UNARCHIVE,
         document_type=DocumentTypes.PROJECT,
         document_id=project_id,
         project_id=project_id,
@@ -34,29 +37,10 @@ def archive_project(project_id):
         new_object=project.to_mongo().to_dict()
     )
     
-    return {'message': f'Project {project_id} archived'}
+    return {'message': f"Project {project_id} {'archived' if archived else 'activated'}"}
 
 def unarchive_project(project_id):
-    project = get_project(project_id)
-    user = user_helper.get_current_user()
-    
-    # Store previous state for audit log
-    previous_state = project.to_mongo().to_dict()
-    
-    project.modify(archived=False)
-    
-    # Create audit log
-    create_audit_log(
-        user=user.name,
-        action=Actions.UNARCHIVE,
-        document_type=DocumentTypes.PROJECT,
-        document_id=project_id,
-        project_id=project_id,
-        previous_object=previous_state,
-        new_object=project.to_mongo().to_dict()
-    )
-    
-    return {'message': f'Project {project_id} activated'}
+    return archive_project(project_id, archived=False)
 
 def archived_filter(archived):
     """Query for the `archived` query-string value: 'true' = archived only, 'all' = both, anything else = active only."""
@@ -73,14 +57,14 @@ def get_projects(offset=0,limit=20,
     if filter:
         projects= projects.filter(Q(name__icontains=filter))
     if sort_order:
-        sort_column = "name"
-        sort = '-'+sort_column if sort_order == 'desc' else sort_column
-        projects = projects.order_by(sort)
+        projects = data_helper.apply_sorting(projects, 'name', sort_order)
     return page_projects(projects, offset, limit, counts)
 
 def page_projects(projects, offset, limit, counts=None):
     """(total, one page of a project queryset); `counts='true'` adds model_count/record_count to the page's projects."""
-    page = list(projects.skip(int(offset)).limit(int(limit)).as_pymongo())
+    limit, offset = data_helper.get_pagination({'limit': limit, 'offset': offset})
+    # the newest first: whoever creates a project finds it at once
+    page = list(data_helper.fixed_order(projects, '-id').skip(offset).limit(limit).as_pymongo())
     if counts == 'true':
         ids = [p['project_id'] for p in page]
         model_counts = lookup_service.count_by(ResearchModel.objects(project_id__in=ids), 'project_id')
@@ -136,9 +120,7 @@ def delete_project(project_id):
     return {'message': f'Project {project_id} deleted', **counts}
 
 def get_project_schema(project_id):
-    project = ResearchProject.objects(project_id=project_id).exclude('id','created').first()
-    if not project:
-        raise NotFound(description=f"Project: {project_id} not found!")
+    project = get_project(project_id)
     models = ResearchModel.objects(project_id=project_id).exclude('id','created','created_by').as_pymongo()
     return dict(
         name=project.name,
@@ -163,6 +145,9 @@ def create_project(data, format):
     version = content.get('version')
     if not all([name,version]):
         raise BadRequest(description=f"name and version are required")
+    schema_models = content.get('models') or []
+    if not isinstance(schema_models, list) or not all(isinstance(model, dict) for model in schema_models):
+        raise BadRequest(description="models must be a list of objects")
     for label, value in (("Project name", name), ("Project version", version)):
         problem = schema.name_error(label, value if isinstance(value, str) else str(value))
         if problem:
@@ -172,11 +157,8 @@ def create_project(data, format):
     errors = schema.validate_research_project_schema(content)
     if errors:
         raise BadRequest(description=f"{'; '.join(errors)}")
-    ##CHANGE ID FIELDS TO REQUIRED
-    convert_id_fields_to_required(content) 
-
-    #pop out models
-    schema_models = content.pop('models', None) or []
+    for model in schema_models:
+        schema.prepare_model(model)
 
     existing_project = ResearchProject.objects(project_id=project_id).first()
     if existing_project:
@@ -198,12 +180,14 @@ def create_project(data, format):
         # a simultaneous request created it first: it owns the project and its models, so nothing is rolled back here
         raise Conflict(description=f"Project: {project_id} already exists")
     except Exception as error:
+        log.exception("Could not save the project %s", project_id)
         raise BadRequest(description=f"Error saving the research project: {error}")
     try:
         if models:
             ResearchModel.objects.insert(models)
     except Exception as error:
         # the project above is ours: undo it with its models
+        log.exception("Could not save the models of the project %s", project_id)
         ResearchModel.objects(project_id=project_id).delete()
         ResearchProject.objects(project_id=project_id).delete()
         raise BadRequest(description=f"Error saving the research project: {error}")
@@ -228,11 +212,3 @@ def create_project(data, format):
 
     user.modify(push__projects=project_id)
     return f"Project {project_to_save.project_id} correctly saved"
-
-def convert_id_fields_to_required(data):
-    for model in data.get('models', []):
-        for id_field in model.get('id_format'):
-            for attr in model.get('fields'):
-                if attr['key'] == id_field:
-                    attr['required'] = True
-

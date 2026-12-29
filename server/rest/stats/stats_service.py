@@ -4,29 +4,25 @@ from helpers import data as data_helper
 from werkzeug.exceptions import BadRequest,NotFound
 from mongoengine.queryset.visitor import Q
 from ..record import records_service
+from collections import Counter
+import logging
 
-"""
-fetch records, models, protocols and projects counts
-"""
-MODELS_MAP = {
-    'projects':ResearchProject,
-    'models':ResearchModel,
-    'records':ResearchItem,
-}
+log = logging.getLogger(__name__)
 
 def lookup_data(user=None):
-  """Global counts; for a non-admin `user` only those of the user's own active (non-archived) projects."""
-  scope = {}
-  projects = ResearchProject.objects
-  if user is not None and user.role != Roles.ADMIN:
-      projects = projects.filter(archived=False, project_id__in=list(user.projects))
-      scope = {'project_id__in': list(projects.scalar('project_id'))}
-  lookup_response = dict(projects=projects.count())
-  for k in ('models', 'records'):
-      lookup_response[k] = MODELS_MAP[k].objects(**scope).count()
-  for type in ['images', 'protocols']:
-      lookup_response[type] = FileLink.objects(type=type, **scope).count()
-  return lookup_response
+    """Global counts; for a non-admin `user` only those of the user's own active (non-archived) projects."""
+    scope = {}
+    projects = ResearchProject.objects
+    if user is not None and user.role != Roles.ADMIN:
+        projects = projects.filter(archived=False, project_id__in=list(user.projects))
+        scope = {'project_id__in': list(projects.scalar('project_id'))}
+    return dict(
+        projects=projects.count(),
+        models=ResearchModel.objects(**scope).count(),
+        records=ResearchItem.objects(**scope).count(),
+        images=FileLink.objects(type='images', **scope).count(),
+        protocols=FileLink.objects(type='protocols', **scope).count(),
+    )
 
 NO_VALUE_KEY='No Entry'
 
@@ -39,7 +35,6 @@ def get_records_stats(field, imm_dict):
     return launch_pipeline(field, items)
 
 def get_stats(project_id, model_name, field, immutable_dict):
-    # Check if the model exists in MODEL_LIST
     query = {**immutable_dict}
     project = ResearchProject.objects(project_id=project_id).first()
     if not project:
@@ -82,15 +77,12 @@ def launch_pipeline(field, items):
             },
         ]
 
-        response = {
-            str(doc["_id"]): int(doc["count"])
-            for doc in items.aggregate(pipeline)
-        }
-
-        sorted_response = {key: value for key, value in sorted(response.items())}
-        return data_helper.dump_json(sorted_response)
+        counts = Counter()
+        for doc in items.aggregate(pipeline):
+            counts[str(doc["_id"])] += doc["count"]      # 5 and "5" (from an old import) are one value
+        return data_helper.dump_json(counts)
 
     except Exception as e:
-        print(e)
-        raise BadRequest(description=f"{str(e)}")
-    
+        log.exception("The values of %s could not be counted", field)
+        raise BadRequest(description=str(e))
+

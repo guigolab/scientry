@@ -2,16 +2,6 @@ from datetime import datetime
 from .enums import Roles, Actions, LinkType, DocumentTypes
 import mongoengine as db
 
-def handler(event):
-    """Signal decorator to allow use of callback functions as class decorators."""
-    def decorator(fn):
-        def apply(cls):
-            event.connect(fn, sender=cls)
-            return cls
-        fn.apply = apply
-        return fn
-    return decorator
-
 class ResearchProject(db.Document):
     project_id = db.StringField(required=True, unique=True)
     name = db.StringField(required=True)
@@ -116,27 +106,6 @@ class FileLink(db.DynamicDocument):
         ]
     }
 
-class Analysis(db.DynamicDocument):
-    id = db.StringField(required=True,unique=True)
-    experiment = db.StringField(required=True)
-    created = db.DateTimeField(default=datetime.now)
-    user=db.StringField(required=True)
-    project=db.StringField(required=True)
-    files=db.ListField(db.StringField)
-    meta = {
-        'indexes': [
-            'id',
-        ],
-        'strict': False
-    }
-
-class Chart(db.Document):
-    user = db.StringField(required=True)
-    project_id = db.StringField(required=True)
-    model_name = db.StringField(required=True)
-    field= db.StringField(required=True)
-    chart_type = db.StringField()
-
 class User(db.Document):
     name=db.StringField(unique=True,required=True)
     password=db.StringField(required=True)
@@ -150,7 +119,7 @@ class AuditLog(db.Document):
     action = db.EnumField(Actions, required=True)  # Store the action performed
     document_type = db.EnumField(DocumentTypes, required=True)  # Type of document being modified
     document_id = db.StringField(required=True)  # ID of the specific document
-    project_id = db.StringField(required=True)  # Project context
+    project_id = db.StringField()  # Project context (none for a user account)
     previous_object = db.DictField()  # Previous state of the document
     new_object = db.DictField()  # New state of the document
     changes = db.DictField()  # Specific changes made (for updates)
@@ -162,7 +131,7 @@ class AuditLog(db.Document):
             'user',
             'action',
             'document_id',
-            'timestamp',
+            {'fields': ['timestamp', 'id']},  # the history page: newest first, id for a fixed order
             {'fields': ['project_id', 'document_type']},  # Compound index for project-specific queries
             {'fields': ['document_type', 'document_id']}  # Compound index for document history
         ]

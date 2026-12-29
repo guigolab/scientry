@@ -1,5 +1,6 @@
 """rest/record/records_service.py: record CRUD, listing and filtering."""
 import json
+from urllib.parse import quote
 
 import pytest
 from werkzeug.datastructures import ImmutableMultiDict
@@ -95,6 +96,34 @@ class TestCreateItem:
         with pytest.raises(NotFound):
             rs.create_item("p_1", "child", {"cid": "1", "reference_id": "ghost"})
 
+    def test_the_same_record_at_the_same_moment_is_a_conflict(self, ctx, monkeypatch):
+        evaluate = rs.filter.evaluate_model_fields
+        monkeypatch.setattr(rs.filter, "evaluate_model_fields", lambda *args: mk("s1") and evaluate(*args))
+        with pytest.raises(Conflict, match="s1 already exists"):
+            create()
+        assert ResearchItem.objects.count() == 1 and AuditLog.objects.count() == 0
+
+    def test_a_database_error_is_logged(self, ctx, monkeypatch, caplog):
+        def fails(self):
+            raise RuntimeError("disk full")
+        monkeypatch.setattr(ResearchItem, "save", fails)
+        with pytest.raises(BadRequest, match="disk full"):
+            create()
+        assert "Could not save the record s1" in caplog.text and "RuntimeError" in caplog.text
+
+    @pytest.mark.parametrize("value", [{"$ne": 1}, [{"x": 1}]])
+    def test_an_object_is_refused_also_for_an_attribute_the_model_does_not_have(self, ctx, value):
+        # the history cannot hold a $ key: the record was saved, and nobody could change or delete it afterwards
+        with pytest.raises(BadRequest, match="extra must be"):
+            create(extra=value)
+        assert ResearchItem.objects.count() == 0
+
+    @pytest.mark.parametrize("value", [" ", ".", ".."])
+    def test_an_id_that_an_address_cannot_hold_is_refused(self, ctx, make_model, value):
+        make_model("loose", fields=[{"key": "a"}], id_format=["a"])   # saved before id attributes had to be required
+        with pytest.raises(BadRequest, match="Unable to generate ID"):
+            rs.create_item("p_1", "loose", {"a": value})
+
     def test_body_cannot_override_server_fields(self, ctx):
         create(project_id="other", created_by="victim")
         it = ResearchItem.objects.get(item_id="s1")
@@ -130,6 +159,29 @@ class TestUpdateItem:
             rs.update_item("p_1", "sample", "s1", {"n": "abc"})
         assert ResearchItem.objects.get(item_id="s1").n == 1
 
+    def test_an_attribute_named_like_an_operator(self, ctx, make_model):
+        make_model("m", fields=[{"key": "a"}, {"key": "max", "type": "number"}], id_format=["a"])
+        rs.create_item("p_1", "m", {"a": "x", "max": "1"})
+        rs.update_item("p_1", "m", "x", {"max": "5"})
+        assert ResearchItem.objects.get(item_id="x").to_mongo()["max"] == 5
+
+    def test_a_blank_clears_the_value(self, ctx):
+        rs.update_item("p_1", "sample", "s1", {"kind": "  "})
+        assert ResearchItem.objects.get(item_id="s1").kind is None
+
+    def test_an_old_attribute_name_does_not_block_the_form(self, ctx, make_model):
+        # new models cannot have such names, but old ones do and the form sends every attribute, also the blank ones
+        make_model("m", fields=[{"key": "a"}, {"key": "b"}, {"key": "_x"}, {"key": "c__d"}], id_format=["a"])
+        rs.create_item("p_1", "m", {"a": "x", "_x": ""})
+        rs.update_item("p_1", "m", "x", {"b": "new", "_x": None, "c__d": " "})
+        assert ResearchItem.objects.get(item_id="x").b == "new"
+
+    @pytest.mark.parametrize("key", ["_x", "_created"])   # mongoengine could never read a record with _created again
+    def test_a_value_under_such_a_name_is_refused(self, ctx, key):
+        with pytest.raises(BadRequest, match=key):
+            rs.update_item("p_1", "sample", "s1", {"n": 2, key: "v"})
+        assert ResearchItem.objects.get(item_id="s1").n == 1
+
     def test_message_names_the_model(self, ctx):
         assert rs.update_item("p_1", "sample", "s1", {"n": "3"}).startswith("sample:")
 
@@ -143,6 +195,23 @@ class TestUpdateItem:
         except BadRequest:
             pass
         assert ResearchItem.objects.get(item_id="s1").project_id == "p_1"
+
+
+class TestIdsThatNeedQuoting:
+    @pytest.mark.parametrize("item_id", ["a/b", "/a", "a//b", "a/", "0", "a b%/c?d#e", "a\nb", "upload"])
+    def test_open_change_history_delete(self, ctx, client, login, item_id):
+        login(ctx)
+        others = ["a", "b"]   # what a wrong reading of the address would hit
+        for i in (*others, item_id):
+            mk(i)
+        url = "/api/projects/p_1/models/sample/records/" + quote(item_id, safe="")
+        assert client.get(url).json["item_id"] == item_id
+        assert client.get(url + "/related_records").json["total"] == 0
+        assert client.put(url, json={"n": 5}).status_code == 201
+        assert ResearchItem.objects.get(item_id=item_id).n == 5
+        assert client.get("/api/audit-logs/record/" + quote(item_id, safe="")).json["total"] == 1
+        assert client.delete(url).status_code == 201
+        assert sorted(ResearchItem.objects.scalar("item_id")) == others
 
 
 class TestDelete:
@@ -246,6 +315,16 @@ class TestGetItems:
         # stored values are numbers here; query strings are coerced to numbers
         ResearchItem.objects(item_id="item1").update(set__n=5)
         assert sorted(self.ids(self.q(n__gte="5", n__lt="20"))) == ["item1", "item2"]
+
+    def test_equals_finds_the_number_and_the_text(self):
+        ResearchItem.objects(item_id="item1").update(set__n=5)
+        ResearchItem.objects(item_id="item2").update(set__n=2.5)
+        ResearchItem.objects(item_id="item3").update(set__n="5")  # what a text attribute holds
+        for rule in ("n", "n__exact"):
+            assert sorted(self.ids(self.q(**{rule: "5"}))) == ["item1", "item3"]
+            assert self.ids(self.q(**{rule: "2.5"})) == ["item2"]
+            assert self.ids(self.q(**{rule: "5"}, n__in="5", filter="item3")) == ["item3"]  # next to other rules
+        assert self.ids(self.q(item_id="5")) == []  # a field of every record is text
 
     def test_range_filter_combined_with_text_filter(self):
         assert self.ids(self.q(n__gte="5", filter="item1")) == ["item1"]

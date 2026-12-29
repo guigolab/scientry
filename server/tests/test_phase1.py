@@ -4,12 +4,11 @@ import json
 
 import pytest
 from werkzeug.datastructures import FileStorage
-from werkzeug.exceptions import BadRequest, Conflict, Forbidden
+from werkzeug.exceptions import BadRequest, Conflict
 
 from db.enums import Roles
 from db.models import AuditLog, File, FileLink, ResearchItem, ResearchModel, ResearchProject, User
 from rest.links import link_service
-from rest.record import records_service as rs
 from rest.upload import upload_service
 from rest.user import users_service as us
 from tools import migrate_db
@@ -94,10 +93,10 @@ class TestNames:
     @pytest.mark.parametrize("name", ["a/b", "a?b", "a#b", "a%20b", "a\\b", " lead", "trail ", "x" * 200])
     def test_bad_user_and_project_names(self, world, name, monkeypatch):
         with pytest.raises(BadRequest):
-            us.create_user({"name": name, "password": "pw"}, actor=world["admin"])
+            us.create_user({"name": name, "password": "long-enough"}, actor=world["admin"])
 
     def test_user_names_with_dots_and_at_are_fine(self, world):
-        us.create_user({"name": "emilio.righi@crg.eu", "password": "pw", "role": "researcher"}, actor=world["admin"])
+        us.create_user({"name": "emilio.righi@crg.eu", "password": "long-enough", "role": "researcher"}, actor=world["admin"])
 
     def test_models_cannot_have_dots_commas_or_dollar(self, world, client, login):
         login(world["pm"])

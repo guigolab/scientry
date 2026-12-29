@@ -1,13 +1,10 @@
-from flask import Flask
-from flask_cors import CORS
+from flask import Flask, abort, request
 from config import BaseConfig
 from rest import initialize_api
-from db.models import User
-from db.enums import Roles
-from rest.user.users_service import hash_password
+from rest.user.users_service import create_first_admin
 from flask_jwt_extended import JWTManager
-from flask_mongoengine import MongoEngine
-from tendo.singleton import SingleInstance
+from werkzeug.exceptions import HTTPException
+import mongoengine
 
 import os
 
@@ -16,48 +13,44 @@ app = Flask(__name__)
 
 app.config.from_object(BaseConfig)
 app.config["JWT_TOKEN_LOCATION"] = ["cookies"]
-# every request body (file uploads included) is capped: Flask answers 413 above this
+# file uploads are capped: Flask answers 413 above this
 app.config["MAX_CONTENT_LENGTH"] = int(os.getenv('MAX_UPLOAD_MB', 1024)) * 1024 * 1024
 
-# If true this will only allow the cookies that contain your JWTs to be sent
-# over https. In production, this should always be set to True
+
+@app.before_request
+def refuse_bad_requests():
+    # Any other body is read into the memory as a whole, and Werkzeug 2.2 does not apply MAX_CONTENT_LENGTH to JSON.
+    # 16 MB is the largest document MongoDB stores. A login gets far less: it needs no account, and 16 MB of JSON can
+    # take 600 MB of memory
+    # shortcut: a long text field inside an upload is not limited, Flask 3.1 (Python 3.9) can: MAX_FORM_MEMORY_SIZE
+    is_upload = request.mimetype == 'multipart/form-data' and request.path.endswith(('/links', '/records/upload'))
+    limit = 16 * 1024 if request.path == '/api/auth/login' else 16 * 1024 * 1024
+    if not is_upload and (request.content_length or 0) > limit:
+        abort(413)
+    if b'%00' in request.query_string:  # no text holds this character, and MongoDB fails on a search for it
+        abort(400)
+
+
+@app.errorhandler(Exception)
+def unexpected_error(error):
+    # without this PROPAGATE_EXCEPTIONS, which the answers to a missing login need, closes the connection
+    if isinstance(error, HTTPException):
+        return error
+    app.logger.exception("%s %s failed", request.method, request.path)
+    return {"message": "Something went wrong on the server"}, 500
+
+
 is_dev = os.getenv('FLASK_ENV') == 'development' or os.getenv('FLASK_DEBUG') == '1' or not os.getenv('FLASK_ENV')
-# In development, allow cross-site cookies without requiring HTTPS.
-# In production we keep the stricter `None` + `Secure` pairing.
-app.config["JWT_COOKIE_SAMESITE"] = "Lax" if is_dev else "None"
+# The websites call /api under their own address: no other site needs this cookie, and there is no CORS
+app.config["JWT_COOKIE_SAMESITE"] = "Lax"
 # Allow insecure cookies in dev mode (HTTP), secure in production (HTTPS)
 app.config["JWT_COOKIE_SECURE"] = not is_dev
-app.config['CORS_SUPPORTS_CREDENTIALS'] = True
-
-db = MongoEngine()
 
 app.logger.info("Initializing MongoDB")
-db.init_app(app)
+mongoengine.connect(**BaseConfig.MONGODB)
 
 initialize_api(app)
 
-# Configure CORS for local frontends in development (Vue Vite + Next.js).
-# Production traffic is same-origin via the Next/nginx API proxy, so CORS is unused there.
-if is_dev:
-    CORS(app, origins=[
-        'http://localhost:5173',
-        'http://127.0.0.1:5173',
-        'http://localhost:3000',
-        'http://127.0.0.1:3000',
-    ], supports_credentials=True)
-else:
-    CORS(app, supports_credentials=True)
-
 jwt = JWTManager(app)
 
-username = os.getenv('DB_USER')
-password = os.getenv('DB_PASS')
-
-#create root user if does not exist
-try:
-    FIRST_START = SingleInstance()
-    user = User.objects(name = username).first()
-    if not user:
-        User(name = username, password = hash_password(password), role= Roles.ADMIN).save()
-except:
-    pass
+create_first_admin(BaseConfig.MONGODB['username'], BaseConfig.MONGODB['password'])

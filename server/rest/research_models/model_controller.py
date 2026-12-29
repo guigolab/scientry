@@ -18,7 +18,7 @@ class ProjectModelsApi(Resource):
     @jwt_required()
     @project_access.project_access_required()
     def get(self, project_id):
-        total, data = model_service.get_project_models(project_id, **request.args)
+        total, data = model_service.get_project_models(**{**request.args, 'project_id': project_id})
         json_resp = dict(total=total,data=data)
         return Response(data_helper.dump_json(json_resp), mimetype="application/json", status=200)
     

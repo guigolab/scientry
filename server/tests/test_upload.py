@@ -7,6 +7,7 @@ from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import BadRequest, NotFound
 
 from db.models import AuditLog, ResearchItem
+from rest.record import records_service
 from rest.upload import upload_service as up
 
 
@@ -114,15 +115,32 @@ class TestProcessRecords:
         run("SID\tN\n\t\nx\t1\n", {"sid": "SID", "n": "N"})
         assert AuditLog.objects.get(document_id="x").metadata["row_index"] == 2
 
+    def test_cells_are_trimmed_and_blank_rows_skipped(self, ctx):
+        assert run(HEADER + " s1 \t 2024-1-5\t 3 \t a \n  \t \t\t\n") == "Created: 1, Skipped: 0, Updated: 0"
+        s1 = ResearchItem.objects.get(item_id="s1")
+        assert (s1.sid, s1.when, s1.n, s1.kind) == ("s1", "2024-01-05", 3, "a")
+
+    def test_mapped_columns_that_the_file_does_not_have_are_named(self, ctx):
+        with pytest.raises(BadRequest, match=r"Mapped column\(s\) not found in the file: Count, Kind"):
+            run("SID\tN\nx\t1\n", {"sid": "SID", "n": "Count", "kind": "Kind"})
+        assert ResearchItem.objects.count() == 0
+
+    def test_a_model_without_parent_stores_no_reference(self, ctx):
+        up.upload_tsv("p_1", "sample", tsv("SID\tP\nx\tghost\n"), payload({"sid": "SID"}, ["P"]))
+        assert ResearchItem.objects.get(item_id="x").reference_id is None
+
+    def test_a_quote_without_its_pair_is_a_bad_request(self, ctx):
+        with pytest.raises(BadRequest, match="cannot be read as TSV"):   # the rest of the file is one cell: too long
+            run("SID\n\"x\n" + "row\n" * 40000, {"sid": "SID"})
+
     def test_header_only_creates_nothing(self, ctx):
         assert run(HEADER) == "Created: 0, Skipped: 0, Updated: 0"
 
     def test_empty_file_creates_nothing(self, ctx):
         assert run("") == "Created: 0, Skipped: 0, Updated: 0"
 
-    def test_duplicate_rows_in_file_are_silently_collapsed(self, ctx):
-        # characterisation: the repeat is neither counted as created nor skipped
-        assert run(HEADER + "s1\t\t1\t\ns1\t\t2\t\n") == "Created: 1, Skipped: 0, Updated: 0"
+    def test_repeated_rows_in_file_are_ignored_and_counted(self, ctx):
+        assert run(HEADER + "s1\t\t1\t\ns1\t\t2\t\n") == "Created: 1, Skipped: 0, Updated: 0, Repeated: 1"
         assert ResearchItem.objects.get(item_id="s1").n == 1
 
     def test_existing_items_skipped_by_default(self, ctx):
@@ -140,7 +158,7 @@ class TestProcessRecords:
 
     def test_update_counts_each_item_once(self, ctx):
         run(HEADER + "s1\t\t1\t\n")
-        assert run(HEADER + "s1\t\t2\t\ns1\t\t3\t\n", behaviour="UPDATE") == "Created: 0, Skipped: 0, Updated: 1"
+        assert run(HEADER + "s1\t\t2\t\ns1\t\t3\t\n", behaviour="UPDATE") == "Created: 0, Skipped: 0, Updated: 1, Repeated: 1"
         assert ResearchItem.objects.get(item_id="s1").n == 2  # first occurrence wins
 
     def test_unknown_behaviour_acts_like_skip(self, ctx):
@@ -159,6 +177,12 @@ class TestProcessRecords:
         with pytest.raises(BadRequest, match=r"Row 1: .*(Unable to generate ID|mandatory)"):
             run(HEADER + "\t2024-01-01\t1\ta\n")
 
+    @pytest.mark.parametrize("dots", [".", ".."])
+    def test_an_id_that_an_address_cannot_hold(self, ctx, dots):
+        with pytest.raises(BadRequest, match="Row 2: Unable to generate ID"):
+            run(f"SID\nx\n{dots}\n", {"sid": "SID"})
+        assert ResearchItem.objects.get().item_id == "x"
+
     def test_required_non_id_field_blank(self, ctx, make_model):
         make_model("m2", fields=[{"key": "a", "required": True}, {"key": "b", "required": True}], id_format=["a"])
         with pytest.raises(BadRequest, match=r"Row 2: b is/are mandatory"):
@@ -168,6 +192,7 @@ class TestProcessRecords:
         ("s1\t2024-02-30\t\t\n", "not a valid date"),
         ("s1\t\tabc\t\n", "not a valid number"),
         ("s1\t\t\tzzz\n", "is not in a,b"),
+        ("s1\t\t\ta,b\n", "one value only"),
     ])
     def test_invalid_values_rejected_with_row_number(self, ctx, row, fragment):
         with pytest.raises(BadRequest, match=rf"Row 1: .*{fragment}"):
@@ -235,10 +260,40 @@ class TestReferenceModels:
         up.upload_tsv("p_1", "child", tsv("X\tY\tC\na\tb\t1\n"), payload({"cid": "C"}, ["X", "Y"]))
         assert ResearchItem.objects.get(model_name="child").reference_id == "a_b"
 
+    def test_an_export_updates_the_same_records(self, tree):
+        # a text that a spreadsheet would run as a formula is exported with a ' in front
+        run("SID\n+4_fridge\n", {"sid": "SID"})
+        self.go("P\tC\n+4_fridge\t=1+1\n")
+        args = {"project_id": "p_1", "model_name": "child", "format": "tsv", "fields": "reference_id,cid"}
+        text = records_service.get_items(args)[0].decode()
+        assert "'+4_fridge\t'=1+1" in text
+        result = up.upload_tsv("p_1", "child", tsv(text), payload({"cid": "cid"}, ["reference_id"], "UPDATE"))
+        assert result == "Created: 0, Skipped: 0, Updated: 1"
+        assert ResearchItem.objects.get(model_name="child").cid == "=1+1"
+
+    def test_an_export_with_a_date_in_the_id_updates_the_same_records(self, ctx, make_model):
+        make_model("visit", fields=[{"key": "who"}, {"key": "day", "type": "date"}, {"key": "next", "type": "date"}],
+                   id_format=["who", "day"])
+        columns = {"who": "who", "day": "day", "next": "next"}
+        records_service.create_item("p_1", "visit", {"who": "P1", "day": "2024-1-5", "next": "2024-2-5"})
+        up.upload_tsv("p_1", "visit", tsv("who\tday\tnext\nP2\t2024-1-5\t2024-2-5\n"), payload(columns, []))
+        args = {"project_id": "p_1", "model_name": "visit", "format": "tsv", "fields": "who,day,next"}
+        text = records_service.get_items(args)[0].decode()
+        assert text.splitlines()[1:] == ["P1\t2024-1-5\t2024-02-05", "P2\t2024-1-5\t2024-02-05"]
+        result = up.upload_tsv("p_1", "visit", tsv(text.replace("2024-02-05", "2024-03-01")), payload(columns, [], "UPDATE"))
+        assert result == "Created: 0, Skipped: 0, Updated: 2"
+        assert [(r.item_id, r.next) for r in ResearchItem.objects(model_name="visit").order_by("item_id")] == \
+            [("P1_2024-1-5", "2024-03-01"), ("P2_2024-1-5", "2024-03-01")]
+
     def test_missing_parent_aborts_with_message(self, tree):
         with pytest.raises(BadRequest, match="Row 2: reference item ghost not found"):
             self.go("P\tC\nparentA\t1\nghost\t1\n")
         assert ResearchItem.objects(model_name="child").count() == 1  # earlier row kept
+
+    def test_a_last_line_that_was_cut_is_a_bad_row(self, tree):
+        with pytest.raises(BadRequest, match="Row 2: reference item id in P not found"):
+            up.upload_tsv("p_1", "child", tsv("C\tP\n1\tparentA\n2"), payload({"cid": "C"}, ["P"]))
+        assert ResearchItem.objects(model_name="child").count() == 1
 
     def test_blank_reference_cell(self, tree):
         with pytest.raises(BadRequest, match="Row 1: reference item id in P not found"):
@@ -281,6 +336,28 @@ class TestBulkWrites:
         assert AuditLog.objects(action="create").count() == 250
         assert calls["insert"] <= 3 + 3  # 3 item chunks + 3 audit chunks
 
+    @pytest.mark.parametrize("behaviour,result,n", [("SKIP", "Created: 1, Skipped: 1, Updated: 0", 1),
+                                                    ("UPDATE", "Created: 1, Skipped: 0, Updated: 1", 2)])
+    def test_a_record_created_by_somebody_else_at_the_same_moment(self, ctx, monkeypatch, behaviour, result, n):
+        insert = up.insert_records
+
+        def somebody_is_faster(records):
+            ResearchItem(item_id="a", model_name="sample", project_id="p_1", n=1).save()
+            return insert(records)
+        monkeypatch.setattr(up, "insert_records", somebody_is_faster)
+        assert run("SID\tN\na\t2\nb\t2\n", {"sid": "SID", "n": "N"}, behaviour) == result
+        assert {i.item_id: i.n for i in ResearchItem.objects} == {"a": n, "b": 2}
+        assert [l.document_id for l in AuditLog.objects(action="create")] == ["b"]
+        assert AuditLog.objects(action="update").count() == (behaviour == "UPDATE")
+
+    def test_a_database_error_names_the_rows_and_is_logged(self, ctx, monkeypatch, caplog):
+        def fails(records):
+            raise RuntimeError("disk full")
+        monkeypatch.setattr(up, "insert_records", fails)
+        with pytest.raises(BadRequest, match="Rows 1-2: disk full"):
+            run("SID\na\nb\n", {"sid": "SID"})
+        assert "RuntimeError: disk full" in caplog.text and AuditLog.objects.count() == 0
+
     def test_rows_before_a_bad_row_are_kept_and_numbered(self, ctx, monkeypatch):
         monkeypatch.setattr(up, "CHUNK_SIZE", 2)
         with pytest.raises(BadRequest, match="Row 4: .*valid number"):
@@ -292,6 +369,6 @@ class TestBulkWrites:
         monkeypatch.setattr(up, "CHUNK_SIZE", 2)
         run("SID\tN\na\t1\nb\t2\nc\t3\n", {"sid": "SID", "n": "N"})
         out = run("SID\tN\na\t10\nb\t20\nz\t30\na\t99\n", {"sid": "SID", "n": "N"}, behaviour="UPDATE")
-        assert out == "Created: 1, Skipped: 0, Updated: 2"
+        assert out == "Created: 1, Skipped: 0, Updated: 2, Repeated: 1"
         assert {i.item_id: i.n for i in ResearchItem.objects} == {"a": 10, "b": 20, "c": 3, "z": 30}
         assert AuditLog.objects(action="update").count() == 2

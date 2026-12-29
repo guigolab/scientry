@@ -20,10 +20,20 @@ def test_regex(pattern, value):
     
 def validate_number(number):
     try:
-        float(number)
-        return True
-    except (ValueError, TypeError):
-        return False   
+        # "nan" and "inf" are none, and JSON cannot hold them; Python also reads "1_000"
+        return math.isfinite(float(number)) and '_' not in str(number)
+    except (ValueError, TypeError, OverflowError):
+        return False
+
+def to_number(text):
+    """The number in a text that `validate_number` accepts; whole numbers stay whole as far as MongoDB can store them."""
+    number = float(text)
+    return int(text) if abs(number) < 2 ** 63 and text.strip().lstrip('+-').isdigit() else number
+
+EMPTY_VALUES = (None, '', [], {})
+
+def is_text_or_number(value):
+    return isinstance(value, (str, int, float)) and not isinstance(value, bool)
 
 def evaluate_model_fields(fields, data):
     evaluation_errors = []
@@ -31,10 +41,14 @@ def evaluate_model_fields(fields, data):
         filter_type = field.get('type')
         filter_key = field.get('key')
         value = data.get(filter_key)
-        if not value:
+        if value in EMPTY_VALUES:
             continue
-        if filter_type == 'select':
-            evaluation_errors.extend(evaluate_choices(field.get('choices',[]), value))
+        several = filter_type == 'select' and field.get('multi')
+        values = value if several and isinstance(value, list) else [value]
+        if not all(is_text_or_number(v) for v in values):
+            evaluation_errors.append(f"{filter_key} must be {'a list of texts' if several else 'one text or number'}")
+        elif filter_type == 'select':
+            evaluation_errors.extend(evaluate_choices(field.get('choices') or [], value, several))
         else:
             regex = field.get('regex')
             try:
@@ -53,36 +67,38 @@ def evaluate_input(input_type, field, value):
         errors.append(f"{field['key']} is not a valid number")
     return errors
 
-def evaluate_choices(choices, value):
-    errors= []
-    if (isinstance(value, list)):
-        values = value
-    elif value in choices:
-        return errors
-    else:
-        #check for comma separeted values (empty items are ignored, as when the value is stored)
-        values = value.split(',')
-    for v in values:
-        if v.strip() and v.strip() not in choices:
-            errors.append(f"{v} is not in {','.join(choices)}")
-    return errors
+def evaluate_choices(choices, value, multi=True):
+    if value in choices:
+        return []
+    #check for comma separeted values (empty items are ignored, as when the value is stored)
+    values = value if isinstance(value, list) else str(value).split(',') if multi else [value]
+    only_one = '' if multi else ' (one value only)'
+    return [f"{v} is not in {','.join(map(str, choices))}{only_one}" for v in values
+            if str(v).strip() and str(v).strip() not in choices]
 
-def normalize_values(fields, data):
+def normalize_values(fields, data, id_format=()):
     """Store form and import values the same way (call after validation, in place): a multi-select given as
-    "a, b" becomes ["a", "b"], a number given as the text "12" becomes 12. Anything else is left alone."""
+    "a, b" becomes ["a", "b"], a number given as the text "12" becomes 12, a date gets its zeros ("2024-1-5" becomes
+    "2024-01-05", dates are compared as text) and a number given for a text becomes its text.
+
+    A date of the `id_format` stays as typed, like in the id: with zeros, an export would not find its record again.
+    shortcut: 2024-1-5 and 2024-01-05 are two ids; give the id the zeros too once no stored id has a date without them."""
     for field in fields:
-        value = data.get(field.get('key'))
-        if not isinstance(value, str) or not value.strip():
+        key, field_type = field.get('key'), field.get('type')
+        value = data.get(key)
+        if value in EMPTY_VALUES:
             continue
-        if field.get('type') == 'select' and field.get('multi'):
-            data[field['key']] = [v.strip() for v in value.split(',') if v.strip()]
-        elif field.get('type') == 'number' and validate_number(value):
-            text = value.strip()
-            number = float(text)
-            if math.isfinite(number):
-                coerced = int(text) if text.lstrip('+-').isdigit() else number
-                # only when the text round-trips ("007" or "2.50" would lose digits, so they stay text)
-                # (and only what MongoDB can store: a 20-digit barcode is above 2**63 and stays text)
-                if str(coerced) == text and abs(coerced) < 2 ** 63:
-                    data[field['key']] = coerced
+        if field_type == 'select' and field.get('multi'):
+            values = value if isinstance(value, list) else str(value).split(',')
+            data[key] = [str(v).strip() for v in values if str(v).strip()]
+        elif field_type == 'date' and key not in id_format and is_valid_date(value):
+            data[key] = datetime.strptime(value, "%Y-%m-%d").date().isoformat()
+        elif field_type == 'number' and isinstance(value, str) and validate_number(value):
+            number = to_number(value)
+            # only when the text round-trips ("007" or "2.50" would lose digits, so they stay text)
+            # (and only below 2**63, what MongoDB can store: a 20-digit barcode stays text)
+            if str(number) == value.strip() and abs(number) < 2 ** 63:
+                data[key] = number
+        elif field_type != 'number' and is_text_or_number(value):
+            data[key] = str(value)
     return data

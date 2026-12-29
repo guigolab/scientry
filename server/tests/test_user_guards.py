@@ -64,14 +64,14 @@ class TestMembershipEscalation:
     def test_create_checks_every_project(self, pm):
         with pytest.raises(Forbidden):
             us.create_user({"name": "n", "password": "x", "role": "researcher", "projects": ["p_1", "p_2"]}, actor=pm)
-        us.create_user({"name": "n", "password": "x", "role": "researcher", "projects": ["p_1"]}, actor=pm)
+        us.create_user({"name": "n", "password": "long-enough", "role": "researcher", "projects": ["p_1"]}, actor=pm)
         assert User.objects.get(name="n").projects == ["p_1"]
 
     def test_admin_can_grant_any_project(self, make_user):
         root = make_user("root", Roles.ADMIN)
         make_user("bob", Roles.RESEARCHER)
         us.update_user("bob", {"projects": ["p_2", "p_3"]}, actor=root)
-        us.create_user({"name": "n", "password": "x", "role": "researcher", "projects": ["p_3"]}, actor=root)
+        us.create_user({"name": "n", "password": "long-enough", "role": "researcher", "projects": ["p_3"]}, actor=root)
 
     def test_over_http(self, client, login, pm, make_user):
         make_user("bob", Roles.RESEARCHER)
@@ -105,14 +105,56 @@ class TestProjectManagerRules:
 
     def test_pm_still_manages_data_managers_and_researchers_and_own_password(self, pm, make_user):
         make_user("dm", Roles.DATA_MANAGER)
-        us.update_user("dm", {"role": "researcher", "password": "new"}, actor=pm)
-        us.update_user("pm", {"password": "mine"}, actor=pm)
+        us.update_user("dm", {"role": "researcher", "password": "long-enough"}, actor=pm)
+        us.update_user("pm", {"password": "long-enough"}, actor=pm)
         assert User.objects.get(name="dm").role == Roles.RESEARCHER
 
     def test_admin_may_change_a_pm(self, make_user):
         root = make_user("root", Roles.ADMIN)
         make_user("pm2", Roles.PROJECTS_MANAGER)
-        us.update_user("pm2", {"role": "researcher", "password": "x"}, actor=root)
+        us.update_user("pm2", {"role": "researcher", "password": "long-enough"}, actor=root)
+
+
+class TestUserOfSeveralTeams:
+    """Name, role and password count in every project of a user: a project manager who shares only some may not change them."""
+
+    @pytest.fixture(autouse=True)
+    def team(self, pm, make_user):
+        make_user("shared", Roles.RESEARCHER, projects=["p_1", "p_2"])
+        make_user("own", Roles.RESEARCHER, projects=["p_1"])
+        make_user("foreign", Roles.RESEARCHER, projects=["p_2"])
+
+    @pytest.mark.parametrize("change", [{"password": "taken-over"}, {"role": "data_manager"}, {"name": "renamed"}])
+    def test_only_with_all_projects_in_common(self, pm, change):
+        before = User._get_collection().find_one({"name": "shared"})
+        with pytest.raises(Forbidden):
+            us.update_user("shared", change, actor=pm)
+        assert User._get_collection().find_one({"name": "shared"}) == before
+        us.update_user("own", change, actor=pm)
+
+    def test_the_form_can_still_save_the_projects(self, pm):
+        us.update_user("shared", {"name": "shared", "role": "researcher", "projects": []}, actor=pm)   # it always sends all three
+        assert User.objects.get(name="shared").projects == ["p_2"]
+
+    def test_a_pm_cannot_rename_another_pm(self, pm, make_user):
+        make_user("pm2", Roles.PROJECTS_MANAGER, projects=["p_1"])
+        with pytest.raises(Forbidden):
+            us.update_user("pm2", {"name": "renamed"}, actor=pm)
+
+    def test_other_projects_stay_hidden(self, client, login, pm, make_user):
+        def seen(name):
+            listed = {u["name"]: u["projects"] for u in client.get("/api/users").get_json()["data"]}
+            projects = json.loads(client.get(f"/api/users/{name}/projects").data)["data"]
+            return listed[name], client.get(f"/api/users/{name}").get_json()["projects"], sorted(p["project_id"] for p in projects)
+        login(pm)
+        assert seen("shared") == (["p_1"],) * 3 and seen("pm") == (["p_1"],) * 3
+        assert [client.get(f"/api/users?project={p}").get_json()["total"] for p in ("p_1", "p_2")] == [3, 0]
+        for path in ("/api/users/foreign", "/api/users/foreign/projects"):
+            assert client.get(path).status_code == 403
+        login(make_user("root", Roles.ADMIN))
+        assert seen("shared") == (["p_1", "p_2"],) * 3
+        login(User.objects.get(name="shared"))
+        assert {p["project_id"] for p in json.loads(client.get("/api/users/shared/projects").data)["data"]} == {"p_1", "p_2"}
 
 
 class TestLastAdmin:
@@ -136,7 +178,7 @@ class TestLastAdmin:
         root = make_user("root", Roles.ADMIN)
         with pytest.raises(Conflict, match="last admin"):
             us.update_user("root", {"role": "researcher"}, actor=root)
-        us.update_user("root", {"role": "admin", "password": "x"}, actor=root)
+        us.update_user("root", {"role": "admin", "password": "long-enough"}, actor=root)
 
     def test_can_demote_when_another_admin_remains(self, make_user):
         root = make_user("root", Roles.ADMIN)

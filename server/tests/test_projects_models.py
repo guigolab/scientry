@@ -5,6 +5,7 @@ from datetime import datetime
 
 import pymongo
 import pytest
+from bson import ObjectId
 from mongoengine.errors import NotUniqueError, ValidationError
 from werkzeug.datastructures import FileStorage
 from werkzeug.exceptions import BadRequest, Conflict, NotFound
@@ -16,6 +17,7 @@ from helpers import schema
 from rest.links import link_service
 from rest.lookup import lookup_service
 from rest.project import projects_service as ps
+from rest.record import records_service
 from rest.research_models import model_service as ms
 
 
@@ -88,6 +90,14 @@ class TestCreateProject:
             ps.create_project(spec(models=[dup, dict(dup)]), "json")
         assert ResearchModel.objects.count() == 0
 
+    def test_a_database_error_is_logged(self, pm, monkeypatch, caplog):
+        def fails(self):
+            raise RuntimeError("disk full")
+        monkeypatch.setattr(ResearchProject, "save", fails)
+        with pytest.raises(BadRequest, match="disk full"):
+            ps.create_project(spec(), "json")
+        assert "Could not save the project proj_1" in caplog.text and "RuntimeError" in caplog.text
+
     def test_yaml_post_endpoint(self, client, login, make_user):
         login(make_user("pm2", Roles.PROJECTS_MANAGER))
         body = "name: ypro\nversion: '1'\nmodels: []\n"
@@ -135,6 +145,14 @@ class TestGetProjects:
         assert sorted(r["name"] for r in ps.get_projects(filter="alpha")[1]) == ["Alphabet", "alpha"]
         assert [r["name"] for r in ps.get_projects(sort_order="desc")[1]] == ["beta", "alpha", "Alphabet"]
         assert [r["name"] for r in ps.get_projects(sort_order="asc", offset=1, limit=1)[1]] == ["alpha"]
+
+    @pytest.mark.parametrize("sort_order", [None, "asc", "desc"])
+    def test_pages_have_a_fixed_order(self, sort_order):
+        for i in (3, 1, 2):
+            ResearchProject(id=ObjectId(f"{i:024x}"), project_id=f"same{i}", name="same", version=str(i)).save()
+        pages = [ps.get_projects(filter="same", sort_order=sort_order, offset=i, limit=1)[1] for i in range(3)]
+        newest_first = ["same3", "same2", "same1"]
+        assert [p["project_id"] for page in pages for p in page] == (newest_first[::-1] if sort_order else newest_first)
 
     def test_pymongo_rejects_string_skip_and_limit(self):
         """Offline proof (no server needed) that the driver refuses the str values Flask passes from request.args."""
@@ -208,9 +226,26 @@ class TestCreateModel:
         ms.create_model("p_1", self.data())
         assert ResearchModel.objects.get(project_id="p_1").name == "mod"
 
-    def test_reference_model_must_exist(self, pm, project):
-        with pytest.raises(BadRequest, match="reference model nope"):
-            ms.create_model("p_1", self.data(reference_model="nope"))
+    def test_the_same_name_at_the_same_moment_is_a_conflict(self, pm, project, make_model, monkeypatch):
+        validate = schema.validate_model
+        monkeypatch.setattr(schema, "validate_model", lambda *a, **kw: make_model("mod") and validate(*a, **kw))
+        with pytest.raises(Conflict, match="mod already exists"):
+            ms.create_model("p_1", self.data())
+        assert ResearchModel.objects.count() == 1 and AuditLog.objects.count() == 0
+
+    def test_a_database_error_is_logged(self, pm, project, monkeypatch, caplog):
+        def fails(self):
+            raise RuntimeError("disk full")
+        monkeypatch.setattr(ResearchModel, "save", fails)
+        with pytest.raises(BadRequest, match="disk full"):
+            ms.create_model("p_1", self.data())
+        assert "Could not save the model mod" in caplog.text and "RuntimeError" in caplog.text
+
+    @pytest.mark.parametrize("name", ["nope", {"$ne": "x"}])
+    def test_reference_model_must_exist(self, pm, project, make_model, name):
+        make_model("other")
+        with pytest.raises(BadRequest, match="reference model .*(nope|ne)"):
+            ms.create_model("p_1", self.data(reference_model=name))
 
     def test_schema_validation(self, pm, project):
         with pytest.raises(BadRequest, match="ghost not found"):
@@ -238,6 +273,57 @@ class TestUpdateModel:
         assert ResearchModel.objects.get(project_id="p_1", name="renamed")
         assert ResearchModel.objects.get(name="child").reference_model == "renamed"
         assert ResearchItem.objects.get(project_id="p_1").model_name == "renamed"
+
+    @pytest.mark.parametrize("name", ["sample", "renamed"])
+    def test_values_follow_a_renamed_attribute(self, name):
+        ResearchItem.objects.update(__raw__={"$set": {"x": 5}})
+        ms.update_model("p_1", "sample", {"name": name, "fields": [{"key": "sid"}, {"key": "y"}], "renamed_fields": {"x": "y"}})
+        moved, other = (ResearchItem.objects.get(project_id=p).to_mongo().to_dict() for p in ("p_1", "p_2"))
+        assert (moved["model_name"], moved.get("y"), moved.get("x")) == (name, 5, None)
+        assert (other["model_name"], other.get("y"), other.get("x")) == ("sample", None, 5)
+        assert AuditLog.objects.get(action="update").changes["renamed_fields"] == {"x": "y"}
+
+    def test_values_stay_under_the_old_name_when_nobody_says_it_was_renamed(self):
+        ResearchItem.objects.update(__raw__={"$set": {"x": 5}})
+        ms.update_model("p_1", "sample", {"fields": [{"key": "sid"}, {"key": "y"}]})
+        assert ResearchItem.objects.get(project_id="p_1").x == 5
+        assert "renamed_fields" not in AuditLog.objects.get(action="update").changes
+
+    @pytest.mark.parametrize("renamed_fields,keys,reason", [
+        (["x"], ["sid", "y"], "must be an object"),
+        ("x", ["sid", "y"], "must be an object"),
+        ({"x": 1}, ["sid", "y"], "must be an object"),
+        ({"ghost": "y"}, ["sid", "y"], "no such attribute"),
+        ({"x": "y"}, ["sid", "x", "y"], "x is still one of the attributes"),
+        ({"x": "z"}, ["sid", "y"], "z is not one of the new attributes"),
+        ({"x": "sid"}, ["sid"], "sid already has its own values"),
+        ({"x": "new", "sid": "new"}, ["new"], "Only one attribute can be renamed to new"),
+    ])
+    def test_a_rename_that_would_lose_or_mix_values_is_refused(self, renamed_fields, keys, reason):
+        ResearchItem.objects.update(__raw__={"$set": {"x": 5}})
+        with pytest.raises(BadRequest, match=reason):
+            ms.update_model("p_1", "sample", {"name": "renamed", "fields": [{"key": k} for k in keys], "id_format": keys[:1],
+                                              "renamed_fields": renamed_fields})
+        assert ResearchModel.objects.get(name="sample").fields[1]["key"] == "x"
+        assert ResearchItem.objects.get(project_id="p_1", model_name="sample").x == 5
+
+    def test_the_own_values_of_a_record_never_move(self, make_model):
+        make_model("old", fields=[{"key": "sid"}, {"key": "created"}], id_format=["sid"])   # from before the reserved names
+        created = ResearchItem(item_id="o", model_name="old", project_id="p_1").save().created
+        ms.update_model("p_1", "old", {"fields": [{"key": "sid"}, {"key": "made"}], "renamed_fields": {"created": "made"}})
+        record = ResearchItem.objects.get(item_id="o").to_mongo()
+        assert abs(record["created"] - created).total_seconds() < 1 and "made" not in record
+
+    def test_a_name_taken_at_the_same_moment_is_a_conflict(self, make_model, monkeypatch):
+        validate = schema.validate_model
+        monkeypatch.setattr(schema, "validate_model", lambda *a, **kw: make_model("new") and validate(*a, **kw))
+        with pytest.raises(Conflict, match="new already exists"):
+            ms.update_model("p_1", "sample", {"name": "new", "fields": [{"key": "sid"}]})
+        assert ResearchItem.objects.get(project_id="p_1").model_name == "sample"
+
+    def test_id_attributes_stay_required_when_only_the_attributes_are_sent(self):
+        ms.update_model("p_1", "sample", {"fields": [{"key": "sid", "required": False}, {"key": "x"}]})
+        assert ResearchModel.objects.get(name="sample").fields[0]["required"] is True
 
     def test_rename_conflict_and_missing(self):
         with pytest.raises(Conflict):
@@ -306,6 +392,13 @@ class TestDeleteModel:
         assert AuditLog.objects(document_type="model", action="delete").count() == 2
         assert AuditLog.objects(document_type="record", action="delete").count() == 2
 
+    def test_old_models_that_form_a_loop(self):
+        ResearchModel.objects(name="sample").update(set__reference_model="child")
+        assert records_service.models_below("p_1", "sample") == ["child"]
+        assert "1 records deleted! (1 records of the models below" in records_service.delete_items("p_1", "sample")
+        ms.delete_model("p_1", "sample")
+        assert AuditLog.objects(document_type="model", action="delete").count() == 2
+
     def test_unknown_model(self):
         with pytest.raises(NotFound):
             ms.delete_model("p_1", "ghost")
@@ -339,6 +432,24 @@ class TestModelQueries:
         assert total == 2 and all("_id" not in r for r in rows)
         assert [r["name"] for r in ms.get_project_models("p_1", filter="ALP")[1]] == ["alpha"]
         assert len(ms.get_project_models("p_1", limit="1", offset="1")[1]) == 1  # ints via int(); only this one is safe
+
+    def test_unknown_parameters_are_ignored_where_the_filters_are_fixed(self, client, login, make_user):
+        login(make_user("root"))
+        for url in ("/api/projects/p_1/models", "/api/projects"):
+            assert client.get(url + "?nope=1&project_id=p_2").status_code == 200
+            assert client.get(url + "?limit=many").status_code == 400
+        assert client.get("/api/projects/p_1/models?project_id=p_2").json["total"] == 2
+
+    def test_an_unknown_filter_or_column_is_named_where_every_field_is_a_filter(self, client, login, make_user):
+        login(make_user("root"))
+        for query in ("nope=1", "fields=name,nope"):
+            r = client.get("/api/models?" + query)
+            assert r.status_code == 400 and "nope" in r.json["message"]
+
+    def test_pages_have_a_fixed_order(self, make_model):
+        for i in (3, 1, 2):
+            make_model(f"m{i}", project_id="p_3", id=ObjectId(f"{i:024x}"))
+        assert [ms.get_project_models("p_3", limit=1, offset=i)[1][0]["name"] for i in range(3)] == ["m1", "m2", "m3"]
 
     def test_get_project_model(self):
         assert ms.get_project_model("p_1", "alpha").name == "alpha"

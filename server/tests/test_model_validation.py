@@ -18,6 +18,7 @@ from rest.record import records_service as rs
 from rest.research_models import model_service as ms
 from rest.stats import stats_service
 from rest.upload import upload_service as up
+from tools import check_models
 
 REAL_SPEC = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
                          "project-spec.json")
@@ -42,12 +43,13 @@ class TestValidateModel:
         assert errs == ["a is defined more than once"]
 
     @pytest.mark.parametrize("key", ["item_id", "id", "ID", "project_id", "model_name", "created_by", "created",
-                                     "pk", "_id", "_cls", "reference_id", "save", "update", "to_mongo"])
+                                     "pk", "_id", "_cls", "reference_id", "save", "update", "to_mongo",
+                                     "to_json", "self", "slice"])
     def test_reserved_keys(self, key):
         errs = schema.validate_model(model([f(key)], id_format=[key]))
         assert any("reserved key" in e for e in errs)
 
-    @pytest.mark.parametrize("key", ["Created", "Update", "Delete", "Clean", "Reference_id", "Item_id", "ITEM_ID", "_x", "Save"])
+    @pytest.mark.parametrize("key", ["Created", "Update", "Delete", "Clean", "Reference_id", "Item_id", "ITEM_ID", "Save"])
     def test_reserved_names_match_exact_case_only(self, key):
         assert schema.validate_model(model([f(key)], id_format=[key])) == []
 
@@ -63,9 +65,12 @@ class TestValidateModel:
         assert errs == ["update is defined more than once"]
         assert any("reserved key" in e for e in schema.validate_model(model([f("update")])))  # new key: flagged
 
-    @pytest.mark.parametrize("key", ["$x", "a.b", "a__b"])
+    # the value of _x would be lost when a record is saved, that of "weight, kg" in an export; 24 could not be filtered
+    @pytest.mark.parametrize("key", ["$x", "_x", "a.b", "a__b", "weight, kg", "24"])
     def test_forbidden_characters(self, key):
-        assert any("not a valid key" in e for e in schema.validate_model(model([f(key)], id_format=[key])))
+        assert schema.validate_model(model([f(key)], id_format=[key])) == \
+            [f"{key} is not a valid key: it cannot start with $ or _, contain a dot, a comma or __, or be only digits"]
+        assert schema.validate_model(model([f(key)], id_format=[key]), legacy_keys={key}) == []   # already stored: accepted
 
     def test_unknown_type(self):
         errs = schema.validate_model(model([f(type="boolean")]))
@@ -85,8 +90,26 @@ class TestValidateModel:
         errs = schema.validate_model(model([f(regex="(")]))
         assert len(errs) == 1 and errs[0].startswith("a: invalid regex")
 
+    @pytest.mark.parametrize("regex", [r"^([ACGT]+-?)+$", r"(a+)+", r"(\w+\s?)*", r"^(\d+|,)+$", r"(a?b?)+$", r"^(([a-z]+)-?)+$",
+                                       r"(\w+ ?){1,10}$", r"^(\d+(,|))+$", r"^(\s*\w+\s*)*$", r"(?i)x(y(z+)?)*$|^(a+)+$"])
+    def test_a_regex_that_can_run_forever(self, regex):
+        errs = schema.validate_model(model([f(regex=regex)]))
+        assert len(errs) == 1 and errs[0].startswith(f"a: the regex {regex!r} can run forever")
+
+    @pytest.mark.parametrize("regex", [r"^\d+(,\d+)*$", r"^[A-Z]{2}-\d+$", r"^(AB|CD)+$", r"^([A-Z]{3}-?)+$", r"^(\d+(,|$))+$",
+                                       r"^(\w+\b\s?)+$", r"^[A-Z](\d{2})?$", r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", "a*b*c*"])
+    def test_ordinary_repeats_are_fine(self, regex):
+        assert schema.validate_model(model([f(regex=regex)])) == []
+
     def test_id_format_must_exist(self):
         assert schema.validate_model(model([f()], id_format=["ghost"])) == ["ghost not found"]
+
+    def test_several_values_cannot_be_part_of_the_id(self):   # the form sends a list, a file a text: two ids
+        tags = f("tags", type="select", choices=["x", "y"], multi=True)
+        assert schema.validate_model(model([f(), tags])) == []
+        assert schema.validate_model(model([f(), tags], id_format=["a", "tags"])) == \
+            ["tags holds several values and cannot be part of the id"]
+        assert schema.validate_model(model([f(), {**tags, "multi": False}], id_format=["a", "tags"])) == []
 
     def test_non_list_fields(self):
         assert schema.validate_model({"fields": "x", "id_format": []}) == ["fields and id_format must be lists"]
@@ -138,6 +161,19 @@ class TestModelEndpoints:
         ms.update_model("p_1", "m", {"fields": [f(), f("update", required=False), f("extra", required=False)]})
         with pytest.raises(BadRequest, match="save cannot be used"):
             ms.update_model("p_1", "m", {"fields": [f(), f("update", required=False), f("save")]})
+
+    def test_several_values_stay_in_the_id_of_an_old_model_but_cannot_be_added(self, pm, make_model):
+        def tags(multi):
+            return f("tags", type="select", choices=["x", "y"], multi=multi)
+        make_model("old", fields=[f(), tags(True)], id_format=["a", "tags"])
+        ms.update_model("p_1", "old", {"fields": [f(), tags(True), f("extra", required=False)]})
+        assert len(ResearchModel.objects.get(name="old").fields) == 3
+        make_model("m", fields=[f(), tags(True)], id_format=["a"])
+        with pytest.raises(BadRequest, match="tags holds several values"):
+            ms.update_model("p_1", "m", {"id_format": ["a", "tags"]})
+        make_model("single", fields=[f(), tags(False)], id_format=["a", "tags"])
+        with pytest.raises(BadRequest, match="tags holds several values"):
+            ms.update_model("p_1", "single", {"fields": [f(), tags(True)]})
 
     def test_update_self_reference(self, pm, make_model):
         make_model("m", fields=[f()], id_format=["a"])
@@ -208,6 +244,13 @@ class TestStoredInvalidRegex:
             up.upload_tsv("p_1", "m", FileStorage(stream=io.BytesIO(b"A\tB\nx\tv\n"), filename="t.tsv"), payload)
 
 
+def test_a_stored_regex_that_can_run_forever_stays_readable_and_is_reported(project, make_model):
+    make_model("m", fields=[f(regex=r"^([ACGT]+-?)+$")], id_format=["a"])
+    assert ms.get_project_model("p_1", "m").fields[0]["regex"] == r"^([ACGT]+-?)+$"
+    (project_id, name, errors), = check_models.check_models()
+    assert (project_id, name) == ("p_1", "m") and "can run forever" in errors[0]
+
+
 # ------------------------------------------------------------------ value shapes (B6, numbers)
 @pytest.fixture
 def shape(project, make_model, make_user, as_user):
@@ -252,6 +295,25 @@ class TestValueShapes:
         form, imported = stored("form"), stored("tsv")
         assert (form["tags"], form["n"]) == (imported["tags"], imported["n"]) == (["x", "y"], 3)
 
+    def test_a_form_is_read_like_the_cells_of_an_import(self, make_model):
+        make_model("all", fields=[f(), f("d", type="date"), f("k", type="select", choices=["1", "2"]), f("n", type="number"),
+                                  f("t", type="select", choices=["1", "2"], multi=True), f("u", required=False)], id_format=["a"])
+        typed = {"a": " 7 ", "d": " 2024-1-5", "k": " 1", "n": " 3 ", "t": "1, 2", "u": "  "}
+
+        def saved():
+            record = ResearchItem.objects.get(model_name="all").to_mongo().to_dict()
+            ResearchItem.objects.delete()
+            return {k: v for k, v in record.items() if k not in ("_id", "created")}
+        text = "\t".join(typed) + "\n" + "\t".join(typed.values())
+        up.upload_tsv("p_1", "all", FileStorage(stream=io.BytesIO(text.encode()), filename="t.tsv"),
+                      {"map": json.dumps({k: k for k in typed})})
+        imported = saved()
+        rs.create_item("p_1", "all", typed)
+        assert saved() == imported
+        rs.create_item("p_1", "all", {"a": 7, "d": "2024-01-05", "k": 1, "n": 3, "t": [1, "2"], "u": None})   # JSON types
+        assert saved() == imported == {"item_id": "7", "model_name": "all", "project_id": "p_1", "created_by": "dm",
+                                       "a": "7", "d": "2024-01-05", "k": "1", "n": 3, "t": ["1", "2"]}
+
     def test_api_comma_string_for_multi_select_is_stored_as_list(self):
         rs.create_item("p_1", "m", {"a": "r", "tags": "x,y", "n": "7"})
         assert stored("r")["tags"] == ["x", "y"] and stored("r")["n"] == 7
@@ -262,10 +324,6 @@ class TestValueShapes:
         for text in ("007", "2.50", "1e3", "+5", "12345678901234567890"):   # the last is above what MongoDB can store
             rs.create_item("p_1", "m", {"a": f"r{text}", "n": text})
             assert stored(f"r{text}")["n"] == text
-
-    def test_number_text_that_is_not_finite_stays_text(self):
-        rs.create_item("p_1", "m", {"a": "r", "n": "nan"})
-        assert stored("r")["n"] == "nan"
 
     def test_normalize_leaves_other_values_alone(self):
         fields = [{"key": "t", "type": "text"}, {"key": "n", "type": "number"}]

@@ -1,11 +1,12 @@
 from bson.json_util import dumps, JSONOptions, DatetimeRepresentation
 from mongoengine.queryset.visitor import Q
-from mongoengine import BooleanField
+from mongoengine import BooleanField, ValidationError
+from mongoengine.errors import InvalidQueryError
 from db.models import ResearchItem
 import csv
 import re
 from io import StringIO
-from helpers.filter import validate_number
+from helpers.filter import to_number, validate_number
 from werkzeug.exceptions import BadRequest
 
 def dump_json(response_dict, indent=4):
@@ -20,12 +21,18 @@ def project_model_query(project_id, model_name):
 MAX_LIMIT = 10000
 
 def get_pagination(args):
-    limit, offset = int(args.pop('limit', 10)),  int(args.pop('offset', 0))
-    # limit 0 means "no limit" to MongoDB and a negative offset is an error: clamp both
-    return max(1, min(limit, MAX_LIMIT)), max(0, offset)
+    try:
+        limit, offset = int(args.pop('limit', 10)),  int(args.pop('offset', 0))
+    except ValueError:
+        raise BadRequest(description="limit and offset must be whole numbers")
+    # limit 0 means "no limit" to MongoDB, and an offset below 0 or above 64 bits is an error: clamp both
+    return max(1, min(limit, MAX_LIMIT)), max(0, min(offset, 2 ** 62))
 
 def get_sort(args):
-    return args.pop('sort_column',None), args.pop('sort_order',None)
+    column = args.pop('sort_column', None)
+    if column and column.lstrip('+-').startswith('$'):
+        raise BadRequest(description=f"Invalid sort_column: {column}")
+    return column, args.pop('sort_order', None)
 
 RANGE_OPERATORS = ('gte', 'lte', 'gt', 'lt', 'size')
 LIST_OPERATORS = ('nin', 'all', 'in')
@@ -34,14 +41,15 @@ ALLOWED_OPERATORS = RANGE_OPERATORS + LIST_OPERATORS + (
     'ne', 'exact', 'iexact', 'exists', 'contains', 'icontains', 'startswith', 'istartswith', 'endswith', 'iendswith')
 
 def check_filter_key(key):
-    """`field` or `field__operator`; a field name cannot start with $ or contain . (nor be a "a__b" path)."""
+    """`field` or `field__operator`; a field name cannot start with $ or contain . (nor be a "a__b" path), and
+    mongoengine reads a number as a position in a list."""
     field, _, operator = key.partition('__')
-    if not field or field.startswith('$') or '.' in field or (operator and operator not in ALLOWED_OPERATORS):
+    if not field or field.isdigit() or field.startswith('$') or '.' in field or (operator and operator not in ALLOWED_OPERATORS):
         raise BadRequest(description=f"Invalid filter: {key}")
 
-def create_query(args, q_query, boolean_fields=()):
+def create_query(args, q_query, boolean_fields=(), declared_fields=()):
     """`boolean_fields`: names of the document's real boolean fields; only their "true"/"false" become booleans
-    (a text attribute holding the word "true" is just text)."""
+    (a text attribute holding the word "true" is just text). `declared_fields`: the names that are no attribute of a model."""
     query = {}
 
     for key, value in args.items():
@@ -51,11 +59,12 @@ def create_query(args, q_query, boolean_fields=()):
             continue
         
         # the operator is the last "__" segment of the key
-        operator = key.rsplit('__', 1)[-1] if '__' in key else None
+        field, _, operator = key.partition('__')
+        operator = operator or None
 
         if operator == 'exists':
             value = value not in ('false', 'False', False)
-        elif key.partition('__')[0] in boolean_fields and value in ('true', 'false'):
+        elif field in boolean_fields and value in ('true', 'false'):
             value = value == 'true'
         elif value == 'No Entry':
             value = None
@@ -77,6 +86,9 @@ def create_query(args, q_query, boolean_fields=()):
             else:
                 result = [value]
             query[key] = result
+        elif operator in (None, 'exact') and field not in declared_fields and isinstance(value, str) and validate_number(value):
+            # a number attribute holds 10, a text attribute "10"
+            q_query = Q(**{f"{field}__in": [value, to_number(value)]}) & (q_query or Q())
         else:
             query[key] = value
 
@@ -86,8 +98,10 @@ def add_range_filter(key, value, q_query):
     """Add range filtering to the query (e.g., __gte and __lte), and attempt to convert the value to a number or date."""
     # Attempt to convert value to a number (int or float)
 
-    if validate_number(value):
-        value = float(value.replace(',', '.')) if '.' in value or ',' in value else int(value)
+    if isinstance(value, str) and validate_number(value):
+        value = to_number(value)
+    if key.endswith('__size') and not (isinstance(value, int) and value >= 0):
+        raise BadRequest(description=f"{key} needs a whole number")
     # Create the filter for the query
     query_visitor = {f"{key}": value}
     if q_query:
@@ -101,140 +115,66 @@ def generate_response(format, fields, items, limit, offset, project_id=None, mod
         return generate_jsonlines(items.as_pymongo()), "application/jsonlines"
     else:
         total = items.count()
+        items = fixed_order(items)
         response = dict(total=total, data=list(items.skip(offset).limit(limit).as_pymongo()))
         return dump_json(response), "application/json"
 
 # "-80C", "+4 °C", "-1.5mm": a signed number with a short unit is data, and cannot carry a formula
 SIGNED_QUANTITY = re.compile(r'[+-]\d+([.,]\d+)?\s?°?[A-Za-z%]{0,4}')
 
+# without a letter or a digit it cannot be one: the strand "+", the genotype "+/-"
+FORMULA = re.compile(r"'*[=+\-@\t\r].*[A-Za-z0-9]", re.DOTALL)
+
 def spreadsheet_safe(text):
-    """Excel/Sheets run a cell starting with = + - @ as a formula: prefix such text with ' (numbers and signed
-    quantities are left alone). shortcut: other text that really starts with one of them is exported with a leading
-    ' (re-importing keeps it)."""
-    if text[:1] in ('=', '+', '-', '@', '\t', '\r') and not validate_number(text) and not SIGNED_QUANTITY.fullmatch(text):
+    """Excel/Sheets run a cell starting with = + - @ as a formula: prefix such text with ' (numbers, signed
+    quantities and signs alone stay as they are). `from_spreadsheet` takes it off again, so a text of the user's own that begins with '=
+    gets one more."""
+    if FORMULA.match(text) and not validate_number(text) and not SIGNED_QUANTITY.fullmatch(text):
         return "'" + text
     return text
 
+def from_spreadsheet(cell):
+    """The text of an imported cell (None: the line was cut before it)."""
+    text = (cell or '').strip()
+    return text[1:] if text.startswith("'") and FORMULA.match(text) else text
+
 def create_tsv(items, fields, project_id=None, model_name=None):
-    """
-    Creates TSV from items with support for reference model fields using dot notation.
-    
-    Args:
-        items: List of document dictionaries
-        fields: Comma-separated string or list of field paths (e.g., "field1,Model1.Model2.field2")
-        project_id: Project ID for looking up reference records
-        model_name: Current model name
-    """
+    """TSV with one column per field path (a list, or a text separated by commas). "field1" is a field of the item,
+    "Model1.Model2.field2" one of its parent's parent; the item's own model name may stand in front."""
+    if isinstance(fields, str):
+        fields = [f.strip() for f in fields.split(',') if f.strip()]
+    fields = fields or []
+    paths = [path.split('.') for path in fields]
+    paths = [path[1:] if path[0] == model_name and len(path) > 1 else path for path in paths]
+    items = list(items)
+
+    # (model, item id) -> record, {} when it does not exist: one query per model and level, not one per row
+    parents = {}
+    for *models, _ in paths:
+        level = items
+        for parent_model in models:
+            ids = {record.get('reference_id') for record in level} - {None, ''}
+            missing = [i for i in ids if (parent_model, i) not in parents]
+            if missing:
+                parents.update({(parent_model, i): {} for i in missing})
+                parents.update({(parent_model, record['item_id']): record for record in ResearchItem.objects(
+                    project_id=project_id, model_name=parent_model, item_id__in=missing).as_pymongo()})
+            level = [parents[parent_model, i] for i in ids]
+
     writer_file = StringIO()
     tsv = csv.writer(writer_file, delimiter='\t')
-    
-    # Parse fields - handle both string and list formats
-    if isinstance(fields, str):
-        field_list = [f.strip() for f in fields.split(',') if f.strip()]
-    elif isinstance(fields, list):
-        field_list = fields
-    else:
-        field_list = []
-    
-    # Build headers from field paths
-    headers = []
-    for field_path in field_list:
-        # Use the full path as the header
-        headers.append(field_path)
-    
-    tsv.writerow(headers)
-    
-    # Cache of reference records ("Model:item_id" -> document or None), filled level by level before the rows are
-    # written: one query per model per level instead of one per distinct parent
-    ref_record_cache = {}
-    items = list(items)
-    for field_path in field_list:
-        parts = field_path.split('.')
-        if parts[0] == model_name:
-            parts = parts[1:]
-        ids = {i.get('reference_id') for i in items} - {None, ''}
-        for ref_model_name in parts[:-1]:
-            wanted = [i for i in ids if f"{ref_model_name}:{i}" not in ref_record_cache]
-            if wanted:
-                found = {d['item_id']: d for d in ResearchItem.objects(
-                    project_id=project_id, model_name=ref_model_name, item_id__in=wanted).as_pymongo()}
-                for i in wanted:
-                    ref_record_cache[f"{ref_model_name}:{i}"] = found.get(i)
-            ids = {ref_record_cache[f"{ref_model_name}:{i}"].get('reference_id') for i in ids
-                   if ref_record_cache.get(f"{ref_model_name}:{i}")} - {None, ''}
-    
-    def get_nested_field_value(item, field_path, current_ref_id=None):
-        """
-        Resolve field value from a dot-separated path.
-        Path format: Model1.Model2.Model3.field_name
-        """
-        parts = field_path.split('.')
-        
-        # If no dots, it's a direct field on current item
-        if len(parts) == 1:
-            value = item.get(parts[0], "")
-            return value
-        
-        # Check if first part is a model name (reference field)
-        # If path starts with current model name, skip it
-        if parts[0] == model_name and len(parts) > 1:
-            # Path like: CurrentModel.RefModel.field
-            # Remove current model from path and continue
-            return get_nested_field_value(item, '.'.join(parts[1:]), current_ref_id)
-        
-        # Otherwise, assume we need to follow references
-        # The field should be in a reference model
-        # Use reference_id to look up the reference record
-        reference_id = item.get('reference_id') or current_ref_id
-        
-        if not reference_id:
-            return ""
-        
-        # First part should be the reference model name
-        ref_model_name = parts[0]
-        remaining_path = '.'.join(parts[1:])
-        
-        # Look up reference record
-        cache_key = f"{ref_model_name}:{reference_id}"
-        if cache_key not in ref_record_cache:
-            ref_item = ResearchItem.objects(
-                project_id=project_id,
-                model_name=ref_model_name,
-                item_id=reference_id
-            ).first()
-            if ref_item:
-                ref_record_cache[cache_key] = ref_item.to_mongo().to_dict()
-            else:
-                ref_record_cache[cache_key] = None
-        
-        ref_item_dict = ref_record_cache[cache_key]
-        if not ref_item_dict:
-            return ""
-        
-        # If there's still more path, recurse
-        if remaining_path:
-            return get_nested_field_value(ref_item_dict, remaining_path, ref_item_dict.get('reference_id'))
-        else:
-            # This shouldn't happen - path should end with field name
-            return ""
-    
-    # Process each item
+    tsv.writerow(fields)
     for item in items:
-        new_row = []
-        
-        for field_path in field_list:
-            value = get_nested_field_value(item, field_path)
-            
-            # Format the value
+        row = []
+        for *models, key in paths:
+            record = item
+            for parent_model in models:
+                record = parents.get((parent_model, record.get('reference_id')), {})
+            value = record.get(key)
             if isinstance(value, list):
                 value = ', '.join(str(v) for v in value)
-            elif value is None:
-                value = ""
-            
-            new_row.append(spreadsheet_safe(str(value)))
-        
-        tsv.writerow(new_row)
-    
+            row.append(spreadsheet_safe('' if value is None else str(value)))
+        tsv.writerow(row)
     return writer_file.getvalue()
 
 def generate_jsonlines(pymongo_data):
@@ -247,14 +187,22 @@ def query_documents(document_cls, args, q_query=None, sort_column=None, sort_ord
     Returns (queryset, parsed_query).
     """
     booleans = [name for name, field in document_cls._fields.items() if isinstance(field, BooleanField)]
-    query, q_query = create_query(args, q_query, booleans)
+    query, q_query = create_query(args, q_query, booleans, document_cls._fields)
     items = document_cls.objects(**query)
     if q_query:
         items = items.filter(q_query)
+    try:
+        items._query  # mongoengine reads the filters when the query runs; read them here, where a bad one is a 400
+    except (InvalidQueryError, ValidationError, TypeError, ValueError) as e:
+        raise BadRequest(description=f"Invalid filter: {e}")
     if sort_column and sort_order:
         items = apply_sorting(items, sort_column, sort_order)
     return items, query
 
 def apply_sorting(cursor, sort_column: str, sort_order: str):
     sort = f"-{sort_column}" if sort_order == 'desc' else sort_column
-    return cursor.order_by(sort)
+    return cursor.order_by(sort, 'id')  # equal values need a fixed order, or pages repeat and miss rows
+
+def fixed_order(items, by='id'):
+    """The same for a list that is read page by page without a chosen sort."""
+    return items if items._ordering else items.order_by(by)

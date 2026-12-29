@@ -8,9 +8,16 @@ from .research_models import model_controller
 from .file import file_controller
 from .links import link_controller
 from .audit import audit_controller
+from werkzeug.routing import PathConverter
+
+class TextConverter(PathConverter):
+    """A name or id with any character in it. `path` refuses a slash at the start: the browser would then be sent on to
+    the address without it, which is another record."""
+    regex = '(?s:.+)'
 
 def initialize_routes(api):
     api_prefix = '/api'
+    api.app.url_map.converters['text'] = TextConverter
 
     ## AUTH
     auth_routes = [
@@ -32,7 +39,7 @@ def initialize_routes(api):
         (file_controller.ProjectFilesAPI, '/projects/<project_id>/models/<model_name>/files/<type>/download'),
         (audit_controller.AuditLogsAPI, '/audit-logs'),
         (audit_controller.ProjectAuditLogsAPI, '/projects/<project_id>/audit-logs'),
-        (audit_controller.DocumentAuditLogsAPI, '/audit-logs/<document_type>/<document_id>')
+        (audit_controller.DocumentAuditLogsAPI, '/audit-logs/<document_type>/<text:document_id>')
     ]
 
     ## PROJECTS
@@ -52,25 +59,25 @@ def initialize_routes(api):
         (model_controller.ProjectModelApi, '/projects/<project_id>/models/<model_name>'),
         (model_controller.RelatedModelRecordCount, '/projects/<project_id>/models/<model_name>/related_models_count'),
 
-        (model_controller.EditModelFieldDescriptionApi, '/projects/<project_id>/models/<model_name>/fields/<field_key>/description'),
+        (model_controller.EditModelFieldDescriptionApi, '/projects/<project_id>/models/<model_name>/fields/<text:field_key>/description'),
         (lookup_controller.LookupModelDataApi, '/projects/<project_id>/models/<model_name>/lookup'),
-        (stats_controller.ModelStatsApi, '/projects/<project_id>/models/<model_name>/stats/<field>'),
+        (stats_controller.ModelStatsApi, '/projects/<project_id>/models/<model_name>/stats/<text:field>'),
     ]
 
     ## RECORDS
     record_routes = [
-        (stats_controller.RecordStatsApi, '/records/stats/<field>'),
+        (stats_controller.RecordStatsApi, '/records/stats/<text:field>'),
         (records_controller.ItemsByProjectModelApi, '/projects/<project_id>/models/<model_name>/records'),
         (upload_controller.TsvUploadApi, '/projects/<project_id>/models/<model_name>/records/upload'),
         (records_controller.ExportSelectedItemsApi, '/projects/<project_id>/models/<model_name>/records/export'),
-        (records_controller.ItemByProjectModelApi, '/projects/<project_id>/models/<model_name>/records/<record_id>'),
-        (records_controller.RelatedItemsByProjectModelApi, '/projects/<project_id>/models/<model_name>/records/<record_id>/related_records'),
+        (records_controller.ItemByProjectModelApi, '/projects/<project_id>/models/<model_name>/records/<text:record_id>'),
+        (records_controller.RelatedItemsByProjectModelApi, '/projects/<project_id>/models/<model_name>/records/<text:record_id>/related_records'),
     ]
     link_routes = [
         (link_controller.LinksAPI, '/links'),
-        (stats_controller.LinkStatsApi, '/links/stats/<field>'),
+        (stats_controller.LinkStatsApi, '/links/stats/<text:field>'),
         (link_controller.ProjectModelLinksAPI, '/projects/<project_id>/models/<model_name>/links'),
-        (link_controller.ProjectModelLinkAPI, '/projects/<project_id>/models/<model_name>/links/<type>/<name>'),
+        (link_controller.ProjectModelLinkAPI, '/projects/<project_id>/models/<model_name>/links/<type>/<text:name>'),
     ]
 
 
@@ -84,7 +91,3 @@ def initialize_routes(api):
     # Register all routes with prefix
     for resource, *paths in all_routes:
         api.add_resource(resource, *(api_prefix + path for path in paths))
-
-
-
-

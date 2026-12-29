@@ -24,13 +24,13 @@ class TestValidateNumber:
     def test_valid(self, v):
         assert f.validate_number(v) is True
 
-    @pytest.mark.parametrize("v", ["abc", "", "1,5", "1.2.3", "--1"])
+    @pytest.mark.parametrize("v", ["abc", "", "1,5", "1.2.3", "--1", "1_000"])
     def test_invalid(self, v):
         assert f.validate_number(v) is False
 
-    def test_nan_and_inf_currently_accepted(self):
-        # characterisation: float() accepts these, so number fields accept "nan"/"inf"
-        assert f.validate_number("nan") and f.validate_number("inf")
+    @pytest.mark.parametrize("v", ["nan", "-inf", "1e999", float("nan"), float("inf"), 10 ** 400])
+    def test_only_what_json_and_a_float_can_hold(self, v):
+        assert f.validate_number(v) is False
 
     def test_none(self):
         assert f.validate_number(None) is False
@@ -91,12 +91,23 @@ class TestEvaluateModelFields:
         assert "does not match" in joined
 
     def test_empty_and_missing_values_are_skipped(self):
-        # characterisation: validation is skipped for falsy values, requiredness is checked elsewhere
+        # requiredness is checked elsewhere
         assert f.evaluate_model_fields(self.FIELDS, {"d": "", "n": None, "r": ""}) == []
         assert f.evaluate_model_fields(self.FIELDS, {}) == []
 
-    def test_zero_is_skipped(self):
-        assert f.evaluate_model_fields([{"key": "n", "type": "number", "regex": "^9$"}], {"n": 0}) == []
+    def test_zero_is_checked_like_any_number(self):
+        assert len(f.evaluate_model_fields([{"key": "n", "type": "number", "regex": "^9$"}], {"n": 0})) == 1
+
+    @pytest.mark.parametrize("value", [True, {"x": 1}, [1], [None], ["x", {"x": 1}]])
+    @pytest.mark.parametrize("field", [*FIELDS, {"key": "m", "type": "select", "choices": ["x"], "multi": True}],
+                             ids=lambda field: field["key"])
+    def test_wrong_shape_is_an_error_for_every_type(self, field, value):
+        assert len(f.evaluate_model_fields([field], {field["key"]: value})) == 1
+
+    def test_only_a_multiple_choice_takes_several_values(self):
+        field = {"key": "s", "type": "select", "choices": ["x", "y"]}
+        assert f.evaluate_model_fields([field], {"s": "x, y"}) == ["x, y is not in x,y (one value only)"]
+        assert f.evaluate_model_fields([{**field, "multi": True}], {"s": "x, y"}) == []
 
     def test_regex_on_select_is_ignored(self):
         assert f.evaluate_model_fields([{"key": "s", "type": "select", "choices": ["x"], "regex": "^nope$"}],
@@ -107,6 +118,16 @@ class TestEvaluateModelFields:
 
     def test_json_number_in_date_field_gives_error_list(self):
         assert len(f.evaluate_model_fields([{"key": "d", "type": "date"}], {"d": 20240101})) == 1
+
+
+class TestNormalizeValues:
+    @pytest.mark.parametrize("typed,stored", [("2024-1-5", "2024-01-05"), ("0999-1-5", "0999-01-05")])
+    def test_dates_get_their_zeros(self, typed, stored):   # they are sorted and compared as text
+        assert f.normalize_values([{"key": "d", "type": "date"}], {"d": typed}) == {"d": stored}
+
+    def test_a_number_given_for_a_text_becomes_its_text(self):
+        fields = [{"key": "t", "type": "text"}, {"key": "s", "type": "select"}, {"key": "m", "type": "select", "multi": True}]
+        assert f.normalize_values(fields, {"t": 0, "s": 5, "m": [5, "6 "]}) == {"t": "0", "s": "5", "m": ["5", "6"]}
 
 
 class TestLinkHelpers:

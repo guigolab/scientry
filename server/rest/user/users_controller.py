@@ -2,8 +2,9 @@ import json
 from . import users_service
 from flask_restful import Resource
 from flask import Response, request
-from flask_jwt_extended import jwt_required, unset_jwt_cookies, get_jwt_identity
+from flask_jwt_extended import jwt_required, unset_jwt_cookies
 from wrappers import project_manager, admin
+from helpers import data as data_helper
 from helpers.user import get_current_user
 from db.enums import Roles
 from werkzeug.exceptions import Forbidden
@@ -11,10 +12,9 @@ from werkzeug.exceptions import Forbidden
 class LoginApi(Resource):
     @jwt_required()
     def get(self):
-        current_user = dict(get_jwt_identity())
-        # the token identity is a snapshot: role/projects must reflect the DB
+        # from the database: the cookie only holds the name and the role at login
         db_user = get_current_user()
-        current_user.update(role=db_user.role.value, projects=list(db_user.projects))
+        current_user = dict(name=db_user.name, role=db_user.role.value, projects=list(db_user.projects), avatar=db_user.avatar)
         return Response(json.dumps(current_user),mimetype="application/json",status= 200)
 
     def post(self):
@@ -33,13 +33,15 @@ class UsersApi(Resource):
     @jwt_required()
     @project_manager.project_manager_required()
     def get(self, name=None):
+        actor = get_current_user()
         if name:
-            user = users_service.get_user(name, actor=get_current_user())
+            user = users_service.get_user(name, actor=actor)
             return Response(user.to_json(), mimetype="application/json", status=200)
-        
-        total, data = users_service.get_users(**{**request.args, 'actor': get_current_user()})
-        json_resp = dict(total=total,data=list(data.as_pymongo()))
-        return Response(json.dumps(json_resp), mimetype="application/json", status=200)
+
+        total, users = users_service.get_users(**{**request.args, 'actor': actor})
+        data = [{**user, 'projects': users_service.visible_projects(user['name'], user.get('projects', []), actor)}
+                for user in users.as_pymongo()]
+        return Response(json.dumps(dict(total=total, data=data)), mimetype="application/json", status=200)
 
     @jwt_required()
     @project_manager.project_manager_required()
@@ -74,6 +76,5 @@ class UserProjectsApi(Resource):
         user = get_current_user()
         if user.name != name and user.role not in (Roles.ADMIN, Roles.PROJECTS_MANAGER):
             raise Forbidden(description="You can only list your own projects")
-        total, data = users_service.get_related_projects(name, **request.args)
-        json_resp = dict(total=total,data=data)
-        return Response(json.dumps(json_resp), mimetype="application/json", status=200)
+        total, data = users_service.get_related_projects(**{**request.args, 'name': name, 'actor': user})
+        return Response(data_helper.dump_json(dict(total=total, data=data)), mimetype="application/json", status=200)

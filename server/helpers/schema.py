@@ -1,5 +1,10 @@
 from jsonschema import validators
+from helpers.filter import EMPTY_VALUES
 import json,re,yaml
+try:
+    from re import _parser as sre_parse  # Python 3.11 and later
+except ImportError:
+    import sre_parse
 
 
 JSON_SCHEMA_PATH='/server/project-spec.json'
@@ -17,14 +22,17 @@ def validate_yaml(data):
 RESERVED_KEYS = {'project_id', 'model_name', 'item_id', 'created_by', 'created', 'id', 'pk', '_id', '_cls'}
 # a model attribute may not use these either (EXACT case: attribute names are case-sensitive, 'Update' is fine):
 # reference_id is set by the server; the rest would shadow a mongoengine document method or internal on every
-# record (save, update... then raise "'str' object is not callable")
+# record (save, update... then raise "'str' object is not callable") or is a word of mongoengine itself (self, slice)
 RESERVED_MODEL_KEYS = RESERVED_KEYS | {'reference_id', 'save', 'update', 'modify', 'delete', 'reload',
-                                       'validate', 'clean', 'to_mongo', '_data', '_fields', '_meta'}
+                                       'validate', 'clean', 'to_mongo', 'to_json', 'self', 'slice',
+                                       '_data', '_fields', '_meta'}
 FIELD_TYPES = ('text', 'number', 'date', 'select')
 
 # characters that break URL paths (/projects/<id>/..., /users/<name>) or control characters
 URL_UNSAFE_NAME = re.compile(r'[/\\?#%\x00-\x1f\x7f]')
 MAX_NAME_LENGTH = 128
+# a browser takes the dots out of an address: DELETE .../records/. arrives as .../records/, and that deletes them all
+UNUSABLE_IDS = ('', '.', '..')
 
 def name_error(label, value, extra_forbidden=''):
     """Why `value` cannot be used as a user/project/model name (None if it can). Only applied to NEW or CHANGED
@@ -34,6 +42,8 @@ def name_error(label, value, extra_forbidden=''):
         return f"{label} is mandatory"
     if value != value.strip():
         return f"{label} cannot start or end with a space"
+    if value in UNUSABLE_IDS:
+        return f"{label} cannot be {value}"
     if len(value) > MAX_NAME_LENGTH:
         return f"{label} cannot be longer than {MAX_NAME_LENGTH} characters"
     if URL_UNSAFE_NAME.search(value) or any(c in value for c in extra_forbidden):
@@ -43,18 +53,20 @@ def name_error(label, value, extra_forbidden=''):
 
 MODEL_NAME_FORBIDDEN = '.,$'
 
-def validate_model(model, partial=False, legacy_keys=()):
-    """Schema errors of one model definition. `partial`: only validate the keys present (updates).
+def is_storable_key(key):
+    """Can a record hold a value under this name? mongoengine reads the others as an operator or a path, and a name
+    that starts with _ as one of its own: that value would be lost without an error."""
+    return not key.startswith(('$', '_')) and '.' not in key and '__' not in key
+
+def validate_model(model, legacy_keys=(), legacy_id=()):
+    """Schema errors of one model definition.
 
     `legacy_keys`: keys already stored in this model; they are not re-flagged for the reserved-name and
-    key-character rules (models saved before those rules existed stay editable). Duplicates, type, choices,
-    regex and id_format are always checked.
+    key-character rules (models saved before those rules existed stay editable). `legacy_id`: the same for keys of
+    the stored id that hold several values. Duplicates, type, choices, regex and id_format are always checked.
     """
-    errors = []
-    if not partial:
-        errors.extend(f"{key} is required" for key in ('fields', 'id_format') if model.get(key) is None)
-    fields = model.get('fields') or []
-    id_format = model.get('id_format') or []
+    errors = [f"{key} is required" for key in ('fields', 'id_format') if model.get(key) is None]
+    fields, id_format = ([] if model.get(key) is None else model[key] for key in ('fields', 'id_format'))
     if not isinstance(fields, list) or not isinstance(id_format, list):
         return errors + ["fields and id_format must be lists"]
     seen = set()
@@ -65,15 +77,20 @@ def validate_model(model, partial=False, legacy_keys=()):
         key = field['key'].strip()
         if key.lower() == 'id' or (key in RESERVED_MODEL_KEYS and key not in legacy_keys):
             errors.append(f"{key} cannot be used as it is a reserved key")
-        elif key not in legacy_keys and (key.startswith('$') or '.' in key or '__' in key):
-            errors.append(f"{key} is not a valid key: it cannot start with $ nor contain . or __")
+        # a comma separates the columns of an export, and mongoengine reads a number as a position in a list
+        elif key not in legacy_keys and (',' in key or key.isdigit() or not is_storable_key(key)):
+            errors.append(f"{key} is not a valid key: it cannot start with $ or _, contain a dot, a comma or __, or be only digits")
         if key in seen:
             errors.append(f"{key} is defined more than once")
         seen.add(key)
         errors.extend(_field_errors(key, field))
     for id_field in id_format:
-        if not any(isinstance(f, dict) and id_field == f.get('key') for f in fields):
+        field = next((f for f in fields if isinstance(f, dict) and id_field == f.get('key')), None)
+        if field is None:
             errors.append(f"{id_field} not found")
+        elif field.get('type') == 'select' and field.get('multi') and id_field not in legacy_id:
+            # a form sends a list and a file a text: they would give the same record two ids
+            errors.append(f"{id_field} holds several values and cannot be part of the id")
     return errors
 
 def _field_errors(key, field):
@@ -89,10 +106,81 @@ def _field_errors(key, field):
     if regex:
         try:
             re.compile(regex)
-        except (re.error, TypeError) as e:
+            if can_freeze(sre_parse.parse(regex)):
+                errors.append(f"{key}: the regex {regex!r} can run forever on some values, because a repeated group holds "
+                              "a repeat with nothing mandatory next to it. Write for example ^[ACGT]+(-[ACGT]+)*$ "
+                              "instead of ^([ACGT]+-?)+$")
+        except (re.error, TypeError, OverflowError, RecursionError) as e:
             errors.append(f"{key}: invalid regex {regex!r}: {e}")
     return errors
 
+REPEATS = (sre_parse.MAX_REPEAT, sre_parse.MIN_REPEAT)
+MANY_ROUNDS = 6
+
+def can_freeze(pattern):
+    """True for a parsed regex like ^([ACGT]+-?)+$: there are 2^n ways to divide the same n letters over the rounds of
+    the group, and `re` tries them all before it says no (one value then keeps a worker busy for hours).
+
+    shortcut: only finds rounds without a mandatory part. (\\w+\\w)+ or (a|a)+, where the parts of a round match the same
+    text, still pass; run the match in a process with a time limit when users do write such patterns.
+    """
+    return any((op in REPEATS and args[1] >= MANY_ROUNDS and _divides_freely(args[2]))
+               or any(can_freeze(part) for part in _parts(args)) for op, args in pattern)
+
+def _divides_freely(sequence):
+    """Can one round of `sequence` match what several rounds match together?"""
+    mandatory = [i for i, item in enumerate(sequence) if not _is_optional(*item)]
+    if not mandatory and len(sequence) > 1:
+        return True  # (a?b?)+
+    for i, (op, args) in enumerate(sequence):
+        if any(other != i for other in mandatory):
+            continue  # the mandatory part next to it marks where a round ends
+        if op in REPEATS and args[1] > 1 and args[0] != args[1]:
+            return True  # (a+)+
+        if any(_divides_freely(part) for part in _parts(args)):
+            return True
+    return False
+
+def _is_optional(op, args):
+    """Can this item of a parsed regex match nothing, wherever it stands? ($ matches nothing too, but only at the end)"""
+    if op in REPEATS and args[0] == 0:
+        return True
+    ways = args[1] if op is sre_parse.BRANCH else [_parts(args)[0]] if op in (*REPEATS, sre_parse.SUBPATTERN) else []
+    return any(all(_is_optional(*item) for item in way) for way in ways)
+
+def _parts(args):
+    """The sequences inside one item of a parsed regex (a group, a repeat, the branches of a|b...)."""
+    if isinstance(args, sre_parse.SubPattern):
+        return [args]
+    return [part for arg in args for part in _parts(arg)] if isinstance(args, (list, tuple)) else []
+
+def prepare_model(model):
+    """Strip the attribute names of a valid model and make those of the id required, in place."""
+    model['id_format'][:] = [key.strip() for key in model['id_format']]
+    for field in model['fields']:
+        field['key'] = field['key'].strip()
+        if field['key'] in model['id_format']:
+            field['required'] = True
+
+def renamed_fields_errors(renamed_fields, stored_keys, new_keys):
+    """Why the values under the old names cannot move to the new names ({old: new}): none may be lost or mixed."""
+    if not isinstance(renamed_fields, dict) or not all(isinstance(new, str) for new in renamed_fields.values()):
+        return ["renamed_fields must be an object with the old and the new name of each attribute"]
+    errors = []
+    seen = set()
+    for old, new in renamed_fields.items():
+        if old not in stored_keys:
+            errors.append(f"{old} cannot be renamed: the model has no such attribute")
+        elif old in new_keys:
+            errors.append(f"{old} cannot be renamed to {new}: {old} is still one of the attributes")
+        elif new not in new_keys:
+            errors.append(f"{old} cannot be renamed to {new}: {new} is not one of the new attributes")
+        elif new in stored_keys:
+            errors.append(f"{old} cannot be renamed to {new}: {new} already has its own values")
+        elif new in seen:
+            errors.append(f"Only one attribute can be renamed to {new}")
+        seen.add(new)
+    return errors
 
 def jsonschema_validation(project):
     errors_collection = []
@@ -144,7 +232,7 @@ def reference_cycle(name, references):
     return False
 
 def create_item_id(id_fields, data, reference_id=None, inherit_from_ref_id=False):
-    local_parts = [str(data.get(attr)) for attr in id_fields if data.get(attr)]
+    local_parts = [str(data.get(attr)) for attr in id_fields if data.get(attr) not in EMPTY_VALUES]
     parts = []
     if inherit_from_ref_id and reference_id:
         parts.append(reference_id)
@@ -154,10 +242,4 @@ def create_item_id(id_fields, data, reference_id=None, inherit_from_ref_id=False
     return '_'.join(parts)
     
 def validate_required_fields(model, data):
-    
-    required_fields = [f.get('key') for f in model.fields if f.get('required')]
-
-    missing_fields = [req_field for req_field in required_fields 
-                  if req_field not in data or data[req_field] in [None, '', [], {}]]
-    
-    return missing_fields  
+    return [f.get('key') for f in model.fields if f.get('required') and data.get(f.get('key')) in EMPTY_VALUES]
