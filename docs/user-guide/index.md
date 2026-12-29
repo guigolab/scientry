@@ -27,7 +27,7 @@ SCIENTRY is a flexible, spreadsheet-inspired data management system designed spe
 ### 📁 File Management
 - Store protocol files (SOPs, PDFs, DOCs)
 - Organize image files related to your data
-- Maintain file associations with specific records
+- Keep the files of a model next to its records
 
 ### 🔗 Data Linking
 - Create foreign key-like relationships between models
@@ -36,8 +36,8 @@ SCIENTRY is a flexible, spreadsheet-inspired data management system designed spe
 
 ### 📈 Visual Reporting
 - Generate charts and visualizations
-- Export data in various formats
-- Create custom reports for analysis
+- Save charts as PNG pictures
+- Export records as TSV files
 
 ## Getting Started
 
@@ -62,7 +62,7 @@ Master the process of adding, editing, and managing data records within your mod
 ### [Access Control](/user-guide/access-control)
 Learn about user roles, permissions, and how to manage access to your research data.
 
-### [File Management](/user-guide/file-management)
+### [Links](/user-guide/links)
 Discover how to organize and manage files associated with your research data.
 
 ## Best Practices

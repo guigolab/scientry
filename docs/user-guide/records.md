@@ -13,7 +13,7 @@ Records are the actual data entries in SCIENTRY that follow the structure define
 - Edit records inline
 - Filter and search records
 - Generate charts and visualizations
-- Export records to various formats
+- Export records as a TSV file
 - Link records across models
 
 ## Understanding Records
@@ -66,7 +66,7 @@ Experiment Model (Child):
 Record identifiers are constructed based on your model's ID format:
 
 - **Single Field**: If your model uses one field for ID (e.g., "sample_id")
-- **Multiple Fields**: If your model combines multiple fields (e.g., "sample_id" + "collection_date")
+- **Multiple Fields**: If your model combines multiple fields (e.g., "sample_id" + "collection_date"). Write such a date the same way everywhere: `2024-01-05` and `2024-1-5` are two different records
 - **Inherited IDs**: If the model references another model with ID inheritance enabled
 
 ## Creating Records
@@ -93,7 +93,7 @@ When creating records in a model that references another model:
 
 1. **Reference Required**: You must provide a valid `reference_id`
 2. **Validation**: The system checks that the referenced record exists
-3. **Auto-completion**: The interface may suggest existing reference IDs
+3. **Choose from the list**: Click the field and type a part of the ID to find the record
 4. **Error Handling**: Invalid references will show an error message
 
 ## Importing Records from TSV
@@ -120,7 +120,7 @@ S003	2024-01-17	Lab A	26.1	Third batch
 ### Import Process
 
 1. **Prepare File**: Create your TSV file with headers matching model fields
-2. **Upload**: Click "Import TSV" in the Records tab
+2. **Upload**: Click "Import" above the records
 3. **File Selection**: Choose your TSV file
 4. **Column Mapping**: Map TSV columns to model fields:
    - **Auto-mapping**: System attempts to match column names to field names
@@ -129,8 +129,9 @@ S003	2024-01-17	Lab A	26.1	Third batch
 5. **Reference Mapping**: If your model references another model:
    - Map the reference column to the appropriate parent model field
    - Ensure reference values exist in the parent model
-6. **Validation**: System validates data before import
-7. **Import**: Click "Import" to create the records
+6. **Existing Records**: Choose what happens with records that already exist: skip them, or update them with the values of the file
+7. **Review**: Check the summary. It warns about possible problems in the first rows
+8. **Import**: Click "Upload" to import the records
 
 ### Import Validation
 
@@ -139,207 +140,85 @@ The system validates imported data for:
 - **Required Fields**: All required fields must have values
 - **Data Types**: Values must match field types (text, number, date)
 - **References**: Reference IDs must exist in parent models
-- **Unique IDs**: Record identifiers must be unique
 - **Format**: Date fields must be in correct format
 
 ### Import Results
 
 After import, you'll see:
 
-- **Success Count**: Number of records successfully imported
-- **Error Count**: Number of records that failed to import
-- **Error Details**: Specific errors for failed records
-- **Preview**: Option to review imported records
+- **Created**: Number of new records
+- **Skipped**: Number of rows whose record already existed and was left as it was
+- **Updated**: Number of existing records that got the values of the file
+- **Repeated**: Number of rows that were ignored because the same record came earlier in the file
+
+The first wrong row stops the import, and a message names the row and the problem. The rows before it are already saved. Correct the file and import it again: choose "Skip" to leave the saved rows as they are.
 
 ## Editing Records
 
 ### Inline Editing
 
-SCIENTRY supports inline editing for quick record updates:
+Click the edit icon next to a record to change it in a form. "Save changes" saves only the fields you changed, so you do not undo what somebody else changed in the meantime.
 
-1. **Enter Edit Mode**: Click the edit icon next to a record
-2. **Make Changes**: Modify field values directly in the table
-3. **Save Changes**: Click the save icon or press Enter
-4. **Cancel**: Click the cancel icon to discard changes
+To change many records, click "Edit in grid":
+
+1. **Existing Records**: Every change is saved automatically
+2. **New Records**: Click "Add Record", fill in the row and press the check mark to save it
+
+### Numbers
+
+A number is stored as a number if no digit gets lost. `007`, `2.50` or a very long barcode is kept exactly as you typed it, as text. Number filters such as "greater than" do not find these values.
 
 ## Filtering and Searching Records
 
-### Filter Options
+The search box above the table finds a text in the record ID and in every text, select and date attribute.
 
-SCIENTRY provides multiple ways to filter records:
+"Add Filter" looks at one attribute:
 
-#### Text Filters
-- **Contains**: Records containing specific text
-- **Starts with**: Records starting with specific text
-- **Ends with**: Records ending with specific text
-- **Exact match**: Records exactly matching the text
+| Attribute | Rules |
+|---|---|
+| Text | Contains, Equals, Starts with, Ends with. Each of them also exists as "case-sensitive" |
+| Number | Equals, Greater than, Greater than or equal, Less than, Less than or equal |
+| Date | A start date, an end date, or both |
+| Select | Is any of, Is none of, Contains all of |
+| Parent record | The records that belong to this parent |
 
-#### Number Filters
-- **Equals**: Records with exact number value
-- **Greater than**: Records with values above threshold
-- **Less than**: Records with values below threshold
-- **Range**: Records within a value range
+- With several filters, a record must match all of them.
+- Click a filter above the table to change it, or its cross to remove it.
+- The filters are part of the page address. Copy the address to share the view, or bookmark it to keep it.
 
-#### Date Filters
-- **On date**: Records created on specific date
-- **Before date**: Records created before date
-- **After date**: Records created after date
-- **Date range**: Records within date range
+## Charts
 
-#### Reference Filters
-- **Has reference**: Records that reference a specific parent record
-- **No reference**: Records without any reference
-- **Reference type**: Records referencing specific types of parent records
+"Chart" above the table makes a chart of one attribute:
 
-### Advanced Filtering
+1. Choose the attribute and the type: bars, a pie or a doughnut. A date is always shown as a monthly trend
+2. Choose whether the chart uses the active filters or all records
+3. Click "Generate Chart". You can make several charts and compare them
 
-#### Multiple Filters
-- **Combine filters**: Use multiple filters simultaneously
-- **AND logic**: All filters must be true for a record to be shown
-- **OR logic**: Any filter can be true for a record to be shown
+"Download" saves a chart as a PNG picture. The details page of a model shows the same charts without a filter.
 
-#### Filter Presets
-- **Save filters**: Save commonly used filter combinations
-- **Quick access**: Access saved filters from dropdown
-- **Share filters**: Share filter presets with team members
+## Managing Records
 
-### Search Functionality
-
-#### Field-Specific Search
-- **Search specific fields**: Focus search on particular fields
-- **Exact matching**: Search for exact field values
-- **Pattern matching**: Use wildcards and patterns
-
-## Charts and Visualizations
-
-### Available Chart Types
-
-SCIENTRY supports various chart types for data visualization:
-
-#### Bar Charts
-- **Horizontal bars**: Compare values with long category names
-
-#### Line Charts
-- **Time series**: Track changes over time
-
-#### Pie Charts
-- **Proportions**: Show parts of a whole
-- **Percentages**: Display percentage distributions
-- **Categories**: Compare categorical data
-
-#### Doughnut Charts
-- **Similar to pie**: Show proportions with center space
-- **Multiple rings**: Show hierarchical data
-
-### Creating Charts
-
-1. **Select Data**: Choose the records and fields for your chart
-2. **Chart Type**: Select the appropriate chart type
-4. **Filters**: Apply filters to focus on specific data
-5. **Generate**: Create and display the chart
-
-### Interactive Features
-
-#### Chart Interactions
-- **Hover details**: See detailed information on hover
-- **Click actions**: Click on chart elements for more details
-- **Zoom**: Zoom in on specific chart areas
-- **Pan**: Navigate around large charts
-
-#### Export Options
-- **Image export**: Save charts as PNG, JPG, or SVG
-- **Data export**: Export chart data as CSV or TSV
-- **Embed**: Get embed codes for external use
-
-## Record Management
-
-### Record Operations
-
-#### Viewing Records
-- **Table view**: View records in a sortable table
-- **Card view**: View records as individual cards
-- **Detail view**: View complete record information
-- **Related records**: View records linked to the current record
-
-#### Record Actions
-- **Edit**: Modify record values
-- **Delete**: Remove records (with confirmation)
-- **Duplicate**: Create a copy of a record
-- **Export**: Export individual records
+- **View**: Opens one record with all its values and a link to its parent record
+- **Edit**: See [Editing Records](#editing-records)
+- **Delete**: One record, the ticked records, or all records of the model. The records of the models below that belong to them are deleted too: the question names them. This cannot be undone
 
 ### Data Export
 
-#### Export Formats
-- **TSV**: Tab-separated values for spreadsheet applications
+"Export" saves the records as a TSV file (tab-separated values). You choose the columns, also from the parent records, and whether the active filters apply. Tick some records to export only those.
 
+A text that starts with `=`, `+`, `-` or `@` gets a `'` in front, so that a spreadsheet does not run it as a formula. The import takes it off again. Numbers, amounts such as `-80C` and signs alone such as `+` or `+/-` stay as they are.
 
-#### Export Options
-- **All records**: Export all records in the model
-- **Filtered records**: Export only filtered records
-- **Field selection**: Choose which fields to include
+### History
 
-### Record History
-
-#### Audit Trail
-- **Creation**: Track when and by whom records were created
-- **Modifications**: Track all changes to records
-- **Deletions**: Track record deletions
-
-## Best Practices
-
-### Data Entry
-- **Consistency**: Use consistent formats for similar data
-- **Validation**: Check data before saving
-- **Documentation**: Add notes for unusual values
-- **Backup**: Export important data regularly
-
-### Importing Data
-- **Clean data**: Ensure data is clean before import
-- **Test imports**: Test with small datasets first
-- **Backup**: Backup existing data before large imports
-- **Validation**: Review import results carefully
-
-### Filtering and Analysis
-- **Start broad**: Begin with broad filters and narrow down
-- **Save filters**: Save useful filter combinations
-- **Document analysis**: Keep notes on analysis steps
-- **Share insights**: Share findings with team members
-
-### Chart Creation
-- **Choose appropriate type**: Select chart type based on data and goals
-- **Simplify**: Keep charts simple and focused
-- **Label clearly**: Use clear, descriptive labels
-- **Test interactions**: Verify chart interactions work as expected
+The "Activity" tab of a project shows who created, changed or deleted a record, and when. "View Changes" shows the old and the new values.
 
 ## Troubleshooting
 
-### Common Issues
+| Problem | What to check |
+|---|---|
+| The import stops | The message names the row. Is the file UTF-8 and separated by tabs? Do the parent records exist? |
+| An attribute cannot be edited | The attributes of the record ID are fixed: create a new record and delete the old one |
+| A filter finds nothing | Is another filter still active? "Greater than" does not find numbers that are kept as text, see [Numbers](#numbers) |
+| "Couldn't load the records" | The server did not answer. "Try again" asks once more |
 
-#### Import Problems
-- **Encoding issues**: Ensure files are UTF-8 encoded
-- **Format problems**: Check that files are tab-separated
-- **Missing fields**: Ensure all required fields are present
-- **Invalid references**: Verify reference IDs exist in parent models
-
-#### Editing Issues
-- **Cannot edit field**: Check if field is read-only or part of ID
-- **Validation errors**: Review field requirements and data types
-- **Reference errors**: Ensure referenced records exist
-
-#### Filter Problems
-- **No results**: Check filter criteria and data
-- **Slow performance**: Use more specific filters
-- **Unexpected results**: Review filter logic and combinations
-
-### Getting Help
-
-If you encounter issues with records:
-
-1. **Check documentation**: Review field requirements and data types
-2. **Validate data**: Ensure data meets model requirements
-3. **Test with small datasets**: Use small datasets for testing
-4. **Contact support**: Reach out to your system administrator
-
-## Summary
-
-Records are the core data elements in SCIENTRY. Understanding how to create, edit, filter, and visualize records effectively will help you manage your research data efficiently. Always validate your data and use appropriate tools for your specific needs.
+If this does not help, contact your system administrator.

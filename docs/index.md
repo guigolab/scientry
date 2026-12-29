@@ -57,7 +57,7 @@ SCIENTRY is designed to help researchers manage experimental data with structure
 ## 🛠 Tech Stack
 
 - **Backend**: Python (Flask)
-- **Frontend**: Vue 3 / Vite
+- **Frontend**: Next.js (React)
 - **Database**: MongoDB
 - **Documentation**: VitePress
 

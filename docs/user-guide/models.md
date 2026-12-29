@@ -12,8 +12,7 @@ Models are the data structure definitions in SCIENTRY that define how your resea
 - Define attributes with different data types
 - Link models to create hierarchical relationships
 - Edit models in controlled or override modes
-- Clone models for reuse
-- Import/export model definitions
+- Reuse the models of a project as a template
 
 ## Model Creation
 
@@ -26,7 +25,7 @@ When creating a model, you need to define:
    - **Description**: Detailed description of what the model represents
 
 2. **Attributes (Fields)**:
-   - **Key**: Field name (e.g., "sample_id", "collection_date")
+   - **Key**: Field name (e.g., "sample_id", "collection_date"). It cannot contain a comma, a dot or `__`, start with `_` or `$`, or be only digits
    - **Type**: Data type (text, number, date, select)
    - **Description**: Field description
    - **Required**: Whether the field is mandatory
@@ -34,6 +33,7 @@ When creating a model, you need to define:
 3. **Record Identifiers**:
    - Combination of attributes that uniquely identify each record
    - Can be a single attribute or multiple attributes combined
+   - An attribute that holds several values cannot be part of it
 
 ### Attribute Types
 
@@ -99,7 +99,6 @@ Once a model is created, you can edit it in two different modes, each with diffe
 **When to Use**:
 - Adding documentation to existing fields
 - Changing the model name
-- Adding new optional fields
 - Updating field descriptions
 - When the model has existing data or is referenced by other models
 
@@ -119,7 +118,7 @@ Once a model is created, you can edit it in two different modes, each with diffe
 - Remove existing fields
 
 **Risks and Dangers**:
-- **Broken References**: Changing field names can break existing data references
+- **Renamed Fields**: The stored values move to the new name. Saved links, scripts and TSV files that use the old name have to be changed
 - **Data Loss**: Removing fields can result in data loss
 - **Broken Links**: Changing model structure can break relationships with other models
 - **Invalid Data**: Existing records may become invalid if required fields are removed
@@ -148,48 +147,9 @@ The interface provides clear indicators about which mode you're using:
 - **Controlled Mode**: Shows warning about restricted editing capabilities
 - **Override Mode**: Shows prominent warnings about potential data loss and broken references
 
-## Model Cloning
+## Reusing Models
 
-### What is Model Cloning?
-
-Model cloning allows you to create a copy of an existing model with all its structure and configuration, but without the data.
-
-### What Gets Cloned
-
-- **Model structure**: All fields and their configurations
-- **Field definitions**: Names, types, descriptions, validation rules
-- **Record identifier structure**: ID format and field combinations
-- **Reference model relationships**: Links to parent models
-
-### What Does NOT Get Cloned
-
-- **Data**: No records are copied to the cloned model
-- **Model name**: The cloned model gets a new name (original name + "_copy")
-- **Project association**: The cloned model is created in the same project
-
-### When to Use Model Cloning
-
-- **Template Creation**: Create reusable model templates
-- **Experiment Variations**: Create variations of existing models for different experiments
-- **Testing**: Test model changes without affecting the original
-- **Collaboration**: Share model structures with team members
-
-### Cloning Process
-
-1. **Select Model**: Choose the model you want to clone
-2. **Clone Action**: Click the clone button
-3. **Review**: The system shows what will be cloned
-4. **Confirm**: Confirm the cloning operation
-5. **Edit**: The cloned model opens in edit mode for customization
-
-### Post-Cloning Steps
-
-After cloning, you should:
-
-1. **Rename**: Give the cloned model a meaningful name
-2. **Review**: Check all field definitions and relationships
-3. **Customize**: Modify fields, descriptions, or structure as needed
-4. **Test**: Create test records to verify the model works as expected
+The button "Use as template" on a project card starts a new project with a copy of all its models, without the records. Change the models in the form before you create the project.
 
 ## Best Practices
 
@@ -207,10 +167,9 @@ After cloning, you should:
 - **Test Changes**: Create test records to verify changes work correctly
 - **Communicate**: Inform team members about model changes
 
-### Versioning Strategy
+### Bigger Changes
 
-- **Use Cloning**: Clone models for major changes instead of editing existing ones
-- **Document Changes**: Keep track of model evolution
+- **Use a new project version**: Create it from the old project with "Use as template" and change the models there
 - **Gradual Updates**: Make small, incremental changes rather than large overhauls
 
 ## Common Scenarios
@@ -223,17 +182,12 @@ After cloning, you should:
 ### Scenario 2: Adding New Fields
 
 **Situation**: You need to add new optional fields to an existing model
-**Solution**: Use controlled edit mode to add fields at the end
+**Solution**: Use override edit mode to add the fields. Existing records stay as they are, without a value for the new fields
 
 ### Scenario 3: Major Restructure
 
 **Situation**: You need to completely restructure a model
-**Solution**: Clone the model, make changes, and migrate data if needed
-
-### Scenario 4: Creating Similar Models
-
-**Situation**: You need multiple similar models for different experiments
-**Solution**: Create one model, then clone it for each experiment
+**Solution**: Create a new version of the project with "Use as template", change the model there, then export the records and import them into it
 
 ## Troubleshooting
 
@@ -241,10 +195,10 @@ After cloning, you should:
 
 **"Cannot edit in controlled mode"**
 - The model has dependencies or data that prevent controlled editing
-- Consider using override mode or cloning the model
+- Consider using override mode
 
 **"Field changes will break references"**
-- Changing field names can break existing data relationships
+- Records keep their values when a field is renamed, but filters, scripts and TSV files that use the old name do not find it any more
 - Review all dependencies before proceeding
 
 **"Cannot delete field with data"**
@@ -257,8 +211,7 @@ If you encounter issues with model editing:
 
 1. **Check Dependencies**: Review what other models reference this one
 2. **Export Data**: Backup your data before making changes
-3. **Use Cloning**: Clone the model instead of editing if unsure
-4. **Contact Support**: Reach out to your system administrator
+3. **Contact Support**: Reach out to your system administrator
 
 ## Summary
 

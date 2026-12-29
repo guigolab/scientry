@@ -1,324 +1,114 @@
 # Deployment Guide
 
-This guide covers deploying SCIENTRY to both development and production environments, including proper configuration and setup.
+SCIENTRY runs in three containers: the database (MongoDB), the server (Flask, `server/`) and the website (Next.js, `front/scientry/`). Two compose files describe them:
 
-## Prerequisites
+- [docker-compose-DEV.yml](https://github.com/guigolab/scientry/blob/master/docker-compose-DEV.yml) builds everything from your copy of the code.
+- [docker-compose.yml](https://github.com/guigolab/scientry/blob/master/docker-compose.yml) is the production server of the CRG: ready-made images behind Traefik.
 
-- Docker and Docker Compose installed
-- Git for cloning the repository
-- Domain name (for production)
-- SSL certificate (for production)
+You need Git and Docker with Docker Compose (on older servers the command is `docker-compose` instead of `docker compose`). Production also needs a domain name and an SSL certificate.
 
-## Environment Configuration
+## Settings (.env)
 
-### .env File Setup
-
-Create a `.env` file in the root directory with the following variables:
+Both files read their settings from a file named `.env` next to them. This one is for your own computer:
 
 ```bash
-# Database Configuration
-DB_NAME=my-db
-DB_USER=db-user
-DB_PASS=db-password
-
-# MongoDB Root Configuration
-MONGO_INITDB_ROOT_USERNAME=root
-MONGO_INITDB_ROOT_PASSWORD=root
-MONGO_INITDB_DATABASE=admin
-
-# MongoDB Data and Log Directories
-MONGODB_DATA_DIR=/var/lib/mongodb-data
-MONGODB_LOG_DIR=/dev/null
-
-# Service Names (Docker Compose)
+# Database. DB_USER and DB_PASS are also the first administrator of the website
+DB_NAME=scientry
+DB_USER=scientry_admin
+DB_PASS=dev-password
 DB_HOST=LIMS_DB
 DB_PORT=27017
-API_HOST=lims_server
-API_PORT=80
-
-# Application Configuration
-APP_NAME=LIMS
-PROCESSES=4
-THREADS=2
-
-# Security
-JWT_SECRET_KEY=your-secret-key-here
-
-# Application Paths
-BASE_PATH=/scientry
-FILES_FOLDER=files
-```
-
-### Environment Variables Explanation
-
-#### Database Configuration
-- **DB_NAME**: Name of the database to use
-- **DB_USER**: Database user for application access. This will
-- **DB_PASS**: Database password for application access
-
-##### When the app is launched the first time a user will be created using DB_USER AND DB_PASS
-
-#### MongoDB Root Configuration
-- **MONGO_INITDB_ROOT_USERNAME**: Root username for MongoDB
-- **MONGO_INITDB_ROOT_PASSWORD**: Root password for MongoDB
-- **MONGO_INITDB_DATABASE**: Initial database name
-
-#### Service Configuration
-- **DB_HOST**: Docker service name for the database
-- **DB_PORT**: MongoDB port (default: 27017)
-- **API_HOST**: Docker service name for the API server
-- **API_PORT**: Port for the API server
-
-#### Application Settings
-- **APP_NAME**: Application name
-- **PROCESSES**: Number of worker processes
-- **THREADS**: Number of threads per process
-
-#### Security
-- **JWT_SECRET_KEY**: Secret key for JWT token generation
-
-#### Paths
-- **BASE_PATH**: Base URL path for the application (e.g., `/scientry` for `https://domain.com/scientry`)
-- **FILES_FOLDER**: Directory where uploaded files will be stored
-
-## Development Deployment
-
-### Using docker-compose-DEV.yml
-
-The development configuration uses local builds and volume mounts for hot reloading.
-
-#### 1. Clone and Setup
-
-```bash
-git clone https://github.com/your-repo/lims.git
-cd lims
-```
-
-#### 2. Configure .env for Development
-
-```bash
-# Database Configuration
-DB_NAME=lims_dev
-DB_USER=dev_user
-DB_PASS=dev_password
-
-# MongoDB Root Configuration
 MONGO_INITDB_ROOT_USERNAME=root
-MONGO_INITDB_ROOT_PASSWORD=root
+MONGO_INITDB_ROOT_PASSWORD=dev-root-password
 MONGO_INITDB_DATABASE=admin
 
-
-DB_HOST=LIMS_DB
-DB_PORT=27017
+# Server
 API_HOST=lims_server
 API_PORT=80
-
-# Application Configuration
-APP_NAME=LIMS
 PROCESSES=1
-THREADS=1
-
-# Security
+THREADS=4
+FLASK_ENV=development
 JWT_SECRET_KEY=dev-secret-key
+FILES_FOLDER=files
 
-# Application Paths
+# Website
 BASE_PATH=
-FILES_FOLDER=files
 ```
 
-#### 3. Start Development Environment
+These values are different in production:
+
+| Setting | Production | Why |
+|---|---|---|
+| `FLASK_ENV` | `production` | The login cookie is then only sent over https. |
+| `PROCESSES`, `THREADS` | `4`, `16` | The server handles 4 × 16 requests at the same time. A long upload or import keeps one of them busy. |
+| `DB_PASS`, `MONGO_INITDB_ROOT_PASSWORD`, `JWT_SECRET_KEY` | long random texts, for example from `openssl rand -hex 32` | Whoever knows the secret key can log in as anybody. Changing it logs everybody out. |
+| `BASE_PATH` | `/lims` | The address of the website. It is built into the website image, so it must be the same as in `.gitlab-ci.yml`. |
+
+These are optional:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `JWT_HOURS` | 24 | Hours until a user has to log in again |
+| `MAX_UPLOAD_MB` | 1024 | Largest upload |
+| `TSV_MAX_MB` | 100 | Largest TSV import |
+
+On the CRG server GitLab writes the `.env` file from its variable `ENV_FILE` at every deployment, so change the settings there.
+
+If there is no admin, the server creates one at start from `DB_USER` and `DB_PASS`; a failure is in the server log.
+
+MongoDB creates its accounts only once, when its data folder is still empty. Changing a database password in `.env` later does not change it in the database.
+
+## Development
 
 ```bash
-# Start all services
-docker-compose -f docker-compose-DEV.yml up -d
-
-# View logs
-docker-compose -f docker-compose-DEV.yml logs -f
-
-# Stop services
-docker-compose -f docker-compose-DEV.yml down
+git clone https://github.com/guigolab/scientry.git
+cd scientry
+# write the .env file from above, then:
+docker compose -f docker-compose-DEV.yml up -d --build
 ```
 
-#### 4. Development Features
+- Website: `http://localhost:3000`. Log in with `DB_USER` and `DB_PASS`.
+- API: `http://localhost:5010/api`. The server restarts by itself when a file in `server/` changes.
+- Database: port 27013, only from this computer.
+- After a change in `front/scientry/` run the last command again. While you work on the website, `npm run dev` in that folder is faster: it uses the same API.
 
-- **Hot Reloading**: Code changes are automatically reflected
-- **Volume Mounts**: Local files are mounted into containers
-- **Debug Ports**: Services are exposed on local ports
-- **Development Database**: Separate database for development
+`docker compose -f docker-compose-DEV.yml logs -f` shows the logs. `down` stops everything and keeps the data; `down -v` also deletes the database.
 
-### Development Docker Compose Configuration
+### Development data from before December 2026
 
-The `docker-compose-DEV.yml` file includes:
-
-```yaml
-version: '3'
-
-services:
-  lims_db:
-    image: mongo
-    container_name: "${DB_HOST}"
-    env_file:
-      - .env
-    volumes:
-     - ./mongo-init.sh:/docker-entrypoint-initdb.d/mongo-init.sh
-     - mongodb-data:/var/lib/mongodb-data
-    ports:
-      - "27013:${DB_PORT}"
-
-  lims_server:
-    build: ./server
-    container_name: "${API_HOST}"
-    restart: always
-    ports:
-     - 5010:5000
-    volumes:
-      - ./server:/server
-      - ./project-spec.json:/server/project-spec.json
-      - ./files:/server/files
-    env_file:
-      - .env
-
-  lims_client:
-    build:
-      context: ./client
-      dockerfile: Dockerfile
-      args:
-        - BASE_PATH=$BASE_PATH
-    container_name: "lims_client"
-    restart: always
-    volumes:
-      - node_modules:/client/node_modules
-    environment:
-      - API_PORT=${API_PORT}
-      - API_HOST=${API_HOST}
-      - BASE_PATH=${BASE_PATH}
-    ports:
-        - "93:${API_PORT}"
-
-volumes:
-  mongodb-data:
-  node_modules:
-```
-
-## Production Deployment
-
-### Using docker-compose.yml
-
-The production configuration uses pre-built images and optimized settings.
-
-#### 1. Server Setup
+The older `docker-compose-DEV.yml` kept the database in a volume without a name, and `down` followed by `up` started with an empty one. Copy the data once into the named volume, while the old container still exists and before the first `up` with the new file:
 
 ```bash
-git clone https://github.com/your-repo/lims.git
-cd lims
+docker stop LIMS_DB
+docker run --rm --volumes-from LIMS_DB mongo bash -c 'cp -a /data/db/. /var/lib/mongodb-data/'
 ```
 
-#### 2. Configure .env for Production
+## Production
+
+`docker-compose.yml` expects:
+
+- Traefik on the Docker network `monstre`, with an https entry point named `web_https`. Change these names and `genome.crg.es` to yours.
+- The folders `/data/lims-data` (database) and `/data/lims-files` (uploaded files).
+- The two images. GitLab builds them on every push to `master` and then restarts the containers. Without access to that registry, build them under the same names:
 
 ```bash
-# Database Configuration
-DB_NAME=lims_prod
-DB_USER=prod_user
-DB_PASS=strong_production_password
-
-# MongoDB Root Configuration
-MONGO_INITDB_ROOT_USERNAME=root
-MONGO_INITDB_ROOT_PASSWORD=strong_root_password
-MONGO_INITDB_DATABASE=admin
-
-# MongoDB Data and Log Directories
-MONGODB_DATA_DIR=/data/lims-data
-MONGODB_LOG_DIR=/var/log/mongodb
-
-# Service Names
-DB_HOST=LIMS_DB
-DB_PORT=27017
-API_HOST=lims_server
-API_PORT=80
-
-# Application Configuration
-APP_NAME=LIMS
-PROCESSES=4
-THREADS=2
-
-# Security
-JWT_SECRET_KEY=very-strong-production-secret-key
-
-# Application Paths
-BASE_PATH=/lims
-FILES_FOLDER=files
+docker build -t gitlab.hpc.crg.es:5005/monstre/lims/lims_server ./server
+docker build --build-arg BASE_PATH=/lims --build-arg API_PROXY_TARGET=http://lims_server:5000 -t gitlab.hpc.crg.es:5005/monstre/lims/lims_client ./front/scientry
+docker compose up -d
 ```
 
-#### 3. Production Docker Compose Configuration
+### Traefik
 
-The `docker-compose.yml` file includes:
+The labels in `docker-compose.yml` send `/lims/api` straight to the server and the rest of `/lims` to the website. They allow 30 logins a minute from one address. If another proxy stands in front of Traefik, all users share one address: see `ipStrategy` in the Traefik guide.
 
-```yaml
-version: '3'
+Two things belong to the configuration of Traefik itself:
 
-services:
-  lims_db:
-    image: mongo:6.0
-    container_name: "${DB_HOST}"
-    env_file:
-      - .env
-    volumes:
-     - /data/lims-data:/data/db
-     - ./mongo-init.sh:/docker-entrypoint-initdb.d/mongo-init.sh
-    ports:
-      - "27013:${DB_PORT}"
-    networks:
-      - monstre
+- Traefik 3 cuts off a request when its upload takes longer than 60 seconds. Start it with `--entrypoints.web_https.transport.respondingTimeouts.readTimeout=3600s`.
+- Versions 3.6.4 to 3.6.6 refuse addresses with an encoded slash, which records with a `/` in their id need. Use 3.6.7 or later.
 
-  lims_server:
-    image: gitlab.linux.crg.es:5005/monstre/lims/lims_server
-    container_name: ${API_HOST}
-    restart: always
-    volumes:
-      - ./project-spec.json:/server/project-spec.json
-      - /data/lims-files:/server/files
-    env_file:
-      - .env
-    networks:
-      - monstre
+### Nginx instead of Traefik
 
-  lims_client:
-    image: gitlab.linux.crg.es:5005/monstre/lims/lims_client
-    labels:
-      - "traefik.enable=true"
-      - "traefik.http.routers.lims_client.rule=Host(`genome.crg.es`) && PathPrefix(`/lims`)"
-      - "traefik.http.routers.lims_client.tls=true"
-      - "traefik.http.routers.lims_client.entrypoints=web_https"
-      - "traefik.http.services.lims_client.loadBalancer.server.port=80"
-    environment:
-      - API_PORT=${API_PORT}
-      - API_HOST=${API_HOST}
-      - BASE_PATH=${BASE_PATH}
-    networks:
-      - monstre
-
-networks:
-  monstre:
-    external:
-      name: monstre
-```
-
-#### 4. Start Production Environment
-
-```bash
-# Start all services
-docker-compose up -d
-
-# View logs
-docker-compose logs -f
-
-# Stop services
-docker-compose down
-```
-
-### 5. Reverse Proxy Setup (Nginx)
-
-For production without Traefik, create an Nginx configuration:
+`docker-compose.yml` publishes no ports. For nginx on the same machine add `ports: ["127.0.0.1:5000:5000"]` to `lims_server` and `ports: ["127.0.0.1:3000:3000"]` to `lims_client`.
 
 ```nginx
 server {
@@ -334,51 +124,107 @@ server {
     ssl_certificate /path/to/your/certificate.crt;
     ssl_certificate_key /path/to/your/private.key;
 
-    # Frontend
+    # nginx refuses uploads over 1 MB and waits 60 seconds unless told otherwise
+    client_max_body_size 1g;
+    proxy_read_timeout 3600s;
+    proxy_request_buffering off;
+
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    # Website
     location /lims {
-        proxy_pass http://localhost:3000;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_pass http://127.0.0.1:3000;
     }
 
-    # API
-    location /lims/api {
-        proxy_pass http://localhost:5000;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+    # API: the server does not know the /lims in front
+    location /lims/api/ {
+        proxy_pass http://127.0.0.1:5000/api/;
     }
 }
 ```
 
-### 6. SSL Certificate
+The login limit is a Traefik rule. With nginx, use `limit_req` for `POST /lims/api/auth/login`.
 
-For production, use Let's Encrypt:
+For the certificate, use Let's Encrypt:
 
 ```bash
 sudo apt install certbot python3-certbot-nginx
 sudo certbot --nginx -d your-domain.com
 ```
 
-## Documentation Deployment (GitHub Pages)
+### Backup
 
-### 1. Build the Documentation
+The database port is not published, so the backup runs inside the container:
+
+```bash
+docker exec LIMS_DB sh -c 'mongodump --archive --gzip --db "$DB_NAME" -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' > lims-$(date +%F).archive.gz
+```
+
+Copy the folder `/data/lims-files` too. This puts a backup back and replaces what is in the database now:
+
+```bash
+docker exec -i LIMS_DB sh -c 'mongorestore --archive --gzip --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin' < lims-2026-12-28.archive.gz
+```
+
+### First start of a version from December 2026 or later
+
+1. **Make a backup before the update.** The new server stores passwords as hashes, at the latest when a user logs in. That cannot be undone, and an older version cannot check them.
+2. Start the new version.
+3. Bring the stored data up to date. Without `--apply` each command only shows what it would do:
+
+```bash
+docker exec lims_server python tools/migrate_db.py indexes
+docker exec lims_server python tools/migrate_db.py values
+docker exec lims_server python tools/migrate_db.py passwords
+```
+
+- `indexes` creates the indexes that keep long lists fast, and removes the ones they replace. If the server needs a new index before that, it builds it itself and that one request waits.
+- `values` stores numbers, dates and lists from old imports the way new ones are stored. The old values are first written to a file in `/data/lims-files`.
+- `passwords` hashes the passwords of users who have not logged in yet. Everybody keeps their password.
+
+4. Look for models that the new version no longer accepts. This command changes nothing:
+
+```bash
+docker exec lims_server python tools/check_models.py
+```
+
+The models it lists keep working, with three exceptions:
+
+- An attribute whose name starts with `_` takes no new values, and one whose name has a comma is empty in an export. Give them a new name on the website ([Override Edit Mode](./user-guide/models.md#override-edit-mode)). Their values move to the new name.
+- If the identifier uses an attribute with several values, a TSV import adds a second copy of a record instead of updating it. Change such records on the website, not with a file.
+
+### Go back to an earlier version
+
+Since December 2026 every image is also stored under the first 8 characters of its commit id (`git log --abbrev=8 --oneline` shows them). Give the images of that commit the name that `docker-compose.yml` uses, and start them:
+
+```bash
+VERSION=1a2b3c4d
+for image in lims_server lims_client; do
+  docker pull gitlab.hpc.crg.es:5005/monstre/lims/$image:$VERSION
+  docker tag gitlab.hpc.crg.es:5005/monstre/lims/$image:$VERSION gitlab.hpc.crg.es:5005/monstre/lims/$image
+done
+docker compose up -d
+```
+
+The next push to `master` deploys the newest version again. Old images fill the disk over time: `docker image prune -a --filter "until=720h"` deletes all images on that machine that are older than 30 days and not in use.
+
+## Documentation (GitHub Pages)
+
+Every push to `master` that changes `docs/` publishes this documentation (`.github/workflows/docs.yml`). To see it on your computer:
 
 ```bash
 cd docs
-npm run docs:build
+npm ci
+npm run docs:dev
 ```
 
-This creates a `dist` directory with the built documentation.
+`npm run docs:build` also reports links that lead nowhere.
 
-### Getting Help
+## Getting Help
 
-For deployment issues:
-
-1. **Check the logs**: `docker-compose logs` or `docker-compose -f docker-compose-DEV.yml logs`
-2. **Review configuration**: Verify .env file and Docker Compose files
-3. **Check documentation**: Review the [User Guide](/user-guide/) for application usage
-4. **Contact support**: emilio.righi@crg.eu
+1. **Check the logs**: `docker compose logs`, or `docker compose -f docker-compose-DEV.yml logs`
+2. **Check the settings**: compare your `.env` with the tables above
+3. **Contact support**: emilio.righi@crg.eu

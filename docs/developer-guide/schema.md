@@ -1,123 +1,20 @@
 # Schema Reference
 
-This page provides the complete OpenAPI schema for the SCIENTRY API.
-
-## API Endpoints
-
-Below is a comprehensive list of all API endpoints, grouped by resource/tag. Each entry shows the HTTP method, path, and a short summary.
-
-### Auth
-| Method | Path | Summary |
-|--------|------|---------|
-| POST | `/auth/login` | User login |
-| POST | `/auth/logout` | User logout |
-
-### Users
-| Method | Path | Summary |
-|--------|------|---------|
-| GET | `/users` | List all users |
-| GET | `/users/{name}` | Get user by name |
-| GET | `/users/{name}/projects` | Get projects for a user |
-
-### Stats & Lookup
-| Method | Path | Summary |
-|--------|------|---------|
-| GET | `/lookup` | Global lookup |
-| GET | `/records/stats/{field}` | Get stats for a record field |
-| GET | `/links/stats/{field}` | Get stats for a link field |
-| GET | `/projects/{project_id}/models/{model_name}/stats/{field}` | Get stats for a model field |
-| GET | `/projects/{project_id}/{model}/stats/{field}` | Get stats for a model in a project |
-
-### Files
-| Method | Path | Summary |
-|--------|------|---------|
-| GET | `/files/{hash}/download` | Download file by hash |
-| GET | `/projects/{project_id}/models/{model_name}/files/{type}/download` | Download model files by type |
-
-### Audit
-| Method | Path | Summary |
-|--------|------|---------|
-| GET | `/audit-logs` | Get all audit logs |
-| GET | `/projects/{project_id}/audit-logs` | Get audit logs for a project |
-| GET | `/audit-logs/{document_type}/{document_id}` | Get audit logs for a document |
-
-### Projects
-| Method | Path | Summary |
-|--------|------|---------|
-| GET | `/projects` | List all projects |
-| POST | `/projects` | Create a new project |
-| GET | `/projects/{project_id}` | Get project by ID |
-| PUT | `/projects/{project_id}` | Update project by ID |
-| DELETE | `/projects/{project_id}` | Delete project by ID |
-| POST | `/projects/{project_id}/archive` | Archive a project |
-| POST | `/projects/{project_id}/unarchive` | Unarchive a project |
-| GET | `/projects/{project_id}/schema` | Get project schema |
-| GET | `/projects/{project_id}/lookup` | Lookup project data |
-
-### Models
-| Method | Path | Summary |
-|--------|------|---------|
-| GET | `/models` | List all models |
-| POST | `/models` | Create a new model |
-| GET | `/projects/{project_id}/models` | List models for a project |
-| GET | `/projects/{project_id}/models/{model_name}` | Get model by name in project |
-| PUT | `/projects/{project_id}/models/{model_name}` | Update model by name in project |
-| DELETE | `/projects/{project_id}/models/{model_name}` | Delete model by name in project |
-| GET | `/projects/{project_id}/models/{model_name}/related_models_count` | Get related models count |
-| PUT | `/projects/{project_id}/models/{model_name}/fields/{field_key}/description` | Edit model field description |
-| GET | `/projects/{project_id}/models/{model_name}/lookup` | Lookup model data |
-
-### Records
-| Method | Path | Summary |
-|--------|------|---------|
-| GET | `/records` | List all records |
-| POST | `/records` | Create a new record |
-| GET | `/projects/{project_id}/models/{model_name}/records` | List records for a model in a project |
-| POST | `/projects/{project_id}/models/{model_name}/records/upload` | Upload records via TSV |
-| GET | `/projects/{project_id}/models/{model_name}/records/{record_id}` | Get record by ID |
-| PUT | `/projects/{project_id}/models/{model_name}/records/{record_id}` | Update record by ID |
-| DELETE | `/projects/{project_id}/models/{model_name}/records/{record_id}` | Delete record by ID |
-| GET | `/projects/{project_id}/models/{model_name}/records/{record_id}/related_records` | Get related records for a record |
-
-### Links
-| Method | Path | Summary |
-|--------|------|---------|
-| GET | `/links` | List all links |
-| POST | `/links` | Create a new link |
-| GET | `/projects/{project_id}/models/{model_name}/links` | List links for a model in a project |
-| GET | `/projects/{project_id}/models/{model_name}/links/{type}/{name}` | Get a specific link by type and name |
-
----
+This page describes the data that the SCIENTRY API sends and receives. The addresses are in the [API Reference](/developer-guide/api-reference).
 
 ## OpenAPI Schemas
 
-The SCIENTRY API follows the OpenAPI 3.0 specification. Below is the complete schema definition:
+The data types, written in the notation of OpenAPI 3.0:
 
 ```yaml
-openapi: 3.0.0
-
-info:
-  version: "0.0.1"
-  title: "LIMS API"
-  contact:
-    email: "emilio.righi@crg.eu"
-
-tags:
-- name: "projects"
-- name: "links"
-- name: "audit"
-- name: "files"
-- name: "models"
-- name: "records"
-- name: "stats"
-- name: "users"
-- name: "upload"
-
 components:
   schemas:
     Project:
       type: "object"
-      properties: 
+      properties:
+        project_id:
+          type: "string"
+          description: "Name and version joined with _. Made by the server"
         name:
           type: "string"
         description:
@@ -142,6 +39,12 @@ components:
           type: "string"
         inherit_reference_id:
           type: "boolean"
+          description: "Put the id of the parent record in front of the record id"
+        id_format:
+          type: "array"
+          description: "Keys of the attributes that make the record id, joined with _"
+          items:
+            type: "string"
         fields:
           type: "array"
           items:
@@ -190,9 +93,15 @@ components:
           type: "string"
         model_name:
           type: "string"
+        extension:
+          type: "string"
+        hash:
+          type: "string"
+          description: "For /files/{hash}/download"
 
     Filter:
       type: "object"
+      required: ["key", "type", "required"]
       properties:
         key:
           type: "string"
@@ -251,15 +160,13 @@ Fields of type `select` must have values that match one of the predefined `choic
 
 ## Examples
 
-### Creating a Record with Dynamic Attributes
+### Creating a Record
+
+Send the attributes of the model and, if the model refers to another one, the id of the parent record:
 
 ```json
 {
-  "item_id": "SAMPLE_001",
-  "model_name": "Biosamples",
-  "project_id": "PROJ_001",
   "reference_id": "REF_001",
-  "created_by": "user123",
   "sample_id": "SAMPLE_001",
   "collection_date": "2024-01-15",
   "temperature": 25.5,
@@ -267,12 +174,9 @@ Fields of type `select` must have values that match one of the predefined `choic
 }
 ```
 
-In this example:
-- `sample_id` corresponds to a Filter with `key: "sample_id"` and `type: "text"`
-- `collection_date` corresponds to a Filter with `key: "collection_date"` and `type: "date"`
-- `temperature` corresponds to a Filter with `key: "temperature"` and `type: "number"`
-- `location` corresponds to a Filter with `key: "location"` and `type: "text"`
+- `sample_id` belongs to a Filter with `key: "sample_id"` and `type: "text"`
+- `collection_date` belongs to a Filter with `key: "collection_date"` and `type: "date"`
+- `temperature` belongs to a Filter with `key: "temperature"` and `type: "number"`
+- `location` belongs to a Filter with `key: "location"` and `type: "text"`
 
-## API Endpoints
-
-For complete API endpoint documentation, see the [API Reference Overview](/developer-guide/api-reference/). 
+The server adds `item_id`, `project_id`, `model_name`, `created_by` and `created`. It ignores these five when you send them.

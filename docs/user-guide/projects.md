@@ -28,17 +28,11 @@ SCIENTRY supports project versioning to help you manage different iterations of 
 
 ### Using Existing Projects as Templates
 
-When creating a new project, if you type the name of an existing project, SCIENTRY will detect this and offer you the option to use that project as a template:
+The button "Use as template" on a project card opens the form for a new project that already holds the description and all models of that project, without the records and files.
 
-1. **Template Detection**: As you type the project name, if it matches an existing project, a card will appear offering to use it as a template
-2. **Template Selection**: Click on the template card to automatically populate the new project with:
-   - The same description as the original project
-   - All models from the original project (with their attributes and configurations)
-   - The same access control settings
-3. **Version Requirement**: When using a template, you **must** change the version number. This ensures that:
-   - Each project version has a unique identifier
-   - You can track which version was based on which template
-   - The system can distinguish between different iterations
+Give the new project a name and a version. The two together must be new: you can keep the name and change only the version.
+
+Users are not copied: assign them to the new project on the Users page.
 
 ### Version Naming Conventions
 
@@ -54,7 +48,6 @@ While SCIENTRY doesn't enforce a specific versioning scheme, common practices in
 - **Data Integrity**: Each version maintains its own data and configurations
 - **Experiment Tracking**: Easily compare results between different project versions
 - **Collaboration**: Team members can work on different versions simultaneously
-- **Backup and Recovery**: Previous versions serve as backups of your work
 - **Template Sharing**: Create standardized project templates for your research group
 
 ### Example Workflow

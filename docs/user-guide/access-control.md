@@ -27,7 +27,7 @@ SCIENTRY supports four distinct user roles, each with specific permissions and c
 - **User Management**: Create, edit, and delete all user accounts
 - **Project Management**: Create, edit, and delete all projects
 - **System Administration**: Configure system settings
-- **Audit Access**: View all audit logs and system activities
+- **Audit Access**: View all audit logs and system activities, also changes to user accounts
 
 #### Use Cases
 - System administrators
@@ -42,7 +42,7 @@ SCIENTRY supports four distinct user roles, each with specific permissions and c
 - **Project Creation**: Create new projects
 - **User Management**: Create and manage Data Manager and Researcher users
 - **Project Assignment**: Assign users to their managed projects
-- **Full Project Access**: Complete control over assigned projects
+- **Full Project Access**: Complete control over assigned projects, including archiving them. Only admins can delete a project
 - **Data Management**: Create, edit, and delete all data in assigned projects
 - **Model Management**: Create, edit, and delete models in assigned projects
 
@@ -63,12 +63,12 @@ Project Managers can create two types of users:
 
 #### Permissions
 - **Data Management**: Create, edit, and delete records in assigned projects
-- **Model Management**: Create, edit, and delete models in assigned projects
 - **File Management**: Upload, edit, and delete protocols and images
 - **Read Access**: View all data in assigned projects
 - **Export Capabilities**: Export data from assigned projects
 
 #### Restrictions
+- **No Model Changes**: Cannot create, edit, or delete models
 - **No User Management**: Cannot create or manage other users
 - **No Project Creation**: Cannot create new projects
 - **Limited Project Access**: Only access to specifically assigned projects
@@ -118,7 +118,7 @@ Project Managers can create two types of users:
 3. **Fill User Details**:
    - **Username**: Unique identifier for the user
    - **Role**: Select appropriate role (Admin, Project Manager, Data Manager, or Researcher)
-   - **Password**: Set initial password (user may be required to change on first login)
+   - **Password**: Set an initial password of at least 8 characters. Users can change it later with "Change password" in the user menu
    - **Projects (Optional)**: Assign projects to the user (disabled when role Admin is selected)
 4. **Save User**: Confirm user creation
 
@@ -128,7 +128,7 @@ When creating users, consider these guidelines:
 
 - **Admin**: Only for system administrators and IT personnel
 - **Project Manager**: For research team leaders and project coordinators
-- **Data Manager**: For users who need to manage data and models
+- **Data Manager**: For users who enter and correct records and files
 - **Researcher**: For users who only need to view and analyze data
 
 ### Project Assignment
@@ -136,8 +136,8 @@ When creating users, consider these guidelines:
 #### Project Manager Capabilities
 
 Project Managers can:
-- **Assign Users**: Add Data Managers and Researchers to their projects
-- **Remove Users**: Remove users from their projects
+- **Assign Users**: Add Data Managers and Researchers to their projects. They only find users who are in one of their projects already, or in none
+- **Remove Users**: Remove users from their projects. If the user still works in other projects, only an admin can add them again
 - **Modify Access**: Change user access levels within their projects
 - **Manage Permissions**: Control what users can do within their projects
 
@@ -176,10 +176,10 @@ Project Managers can:
 ### Security Practices
 
 #### Password Management
-- **Strong Passwords**: Enforce strong password policies
+- **Strong Passwords**: At least 8 characters are required, longer ones are better
 - **Regular Changes**: Require periodic password changes
-- **Secure Storage**: Passwords are securely stored and encrypted
-- **Recovery Process**: Clear process for password recovery
+- **Secure Storage**: Only a hash is stored, so nobody can read a password
+- **Recovery Process**: Who forgot a password asks an admin to set a new one ("Edit user" in the user list). A project manager can do it for users who work only in the project manager's own projects
 
 #### Access Control
 - **Regular Audits**: Regular audits of user access and permissions

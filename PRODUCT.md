@@ -31,7 +31,7 @@ A spreadsheet's flexibility with a database's integrity: user-defined schemas pe
 
 ## Capabilities and Constraints
 
-- Frontend: Next.js 16 / React 19, Tailwind v4, shadcn/Radix components (must be kept), d3 + recharts, SWR, react-hook-form + zod.
+- Frontend: Next.js 16 / React 19, Tailwind v4, shadcn/Radix components (must be kept), recharts, SWR.
 - Light and dark themes are both required and first-class.
 - Roles: Admin, Project Manager, Data Manager, Researcher; UI must gate actions per role.
 - Features: projects CRUD/archive, model CRUD with attributes and links, records table with inline/sheet editing, TSV import/export, link (reference) upload, protocols and images per model, charts (distribution, trend), audit log with diffs, user management.

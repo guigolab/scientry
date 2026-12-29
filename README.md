@@ -12,7 +12,7 @@
 - **Flexible Data Models**  
   Each model:
   - Defines its own **attributes** (column-like fields) with types:  
-    `input`, `number`, `select`, or `date`.
+    `text`, `number`, `select`, or `date`.
   - Contains **records** (rows) with validation rules tied to attribute types.
   - Supports **foreign key–like links** between models.
   - Stores related **protocol files** (e.g., SOPs, PDFs, DOCs) and **image files**.
@@ -56,14 +56,21 @@
 
 ## 📦 Installation
 
-> You’ll be able to deploy SCIENTRY via docker compose
+With Docker installed, clone this repository, write the [`.env` file](https://guigolab.github.io/scientry/deployment#settings-env) and run:
+
+```bash
+docker compose -f docker-compose-DEV.yml up -d --build
+```
+
+The website is then at `http://localhost:3000`. The [deployment guide](https://guigolab.github.io/scientry/deployment) explains the settings and production.
+
 ---
 
 
-## 🛠 Tech Stack (Tentative)
+## 🛠 Tech Stack
 
 - Backend: Python (Flask)
-- Frontend: Vue 3 / Vite
+- Frontend: Next.js (React)
 - Database: MongoDB
 
 ## 📄 Docs

@@ -13,43 +13,47 @@ Before you begin, make sure you have the following installed:
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/your-username/lims.git
-   cd lims
+   git clone https://github.com/guigolab/scientry.git
+   cd scientry
    ```
 
-2. **Start the application**
+2. **Write the settings**
+
+   Create a file named `.env` in this folder. The [Deployment Guide](/deployment#settings-env) has one to copy.
+
+3. **Start the application**
    ```bash
-   docker-compose up -d
+   docker compose -f docker-compose-DEV.yml up -d --build
    ```
 
-3. **Access the application**
-   Open your browser and navigate to `http://localhost:3000`
+4. **Access the application**
+
+   Open `http://localhost:3000` in your browser and log in with the `DB_USER` and `DB_PASS` from your `.env`.
 
 ## First Steps
 
 ### 1. Create Your First Project
 
 1. Log in to SCIENTRY
-2. Click "Project Form" in the left sidebar
-3. Fill in the project details of the first step:
-   - **Name**: Your project name
+2. Click "New Project"
+3. Fill in the project information:
+   - **Project Name**: Your project name
+   - **Project Version**: Initial version (e.g., "1.0.0")
    - **Description**: Brief description of your research
-   - **Version**: Initial version (e.g., "1.0.0")
 
 ### 2. Define Your Data Models
 
-1. Navigate to the second step
-2. Click the button "Add Model"
-3. Define your model main details (model name and description)
-4. Define your model attributes:
+1. On the same page, click "Add Your First Model"
+2. Define your model main details (model name and description)
+3. Define your model attributes:
    - **Name**: Field name (e.g., "Sample ID")
    - **Type**: Choose from text, number, select, or date
    - **Description**: Field description
    - **Required**: Whether the field is mandatory
    ##### Attributes can also be imported from a TSV file
-5. Select the record identifiers. This can be a combination of attributes or one single attribute
-6. Click on the "Finish" button to add your first model to the project
-7. Click on the "Add Model" button to add another model or go to the last step to review and submit your first project
+4. Under "Identifier Mapping", select the record identifiers. This can be a combination of attributes or one single attribute
+5. Click "Create Model" to add the model to the project
+6. Click "Add Another Model" for the next one, or "Create Project" to save everything
 
 #### Model Relationships
 
@@ -59,7 +63,7 @@ Before you begin, make sure you have the following installed:
 > 
 > **How Model Linking Works:**
 > 
-> 1. **Reference Model Selection**: When creating a new model (after the first one), you'll see a "Reference Model" dropdown field that allows you to select an existing model as the source.
+> 1. **Reference Model Selection**: When creating a new model (after the first one), you'll see a "Reference Model" field that allows you to select an existing model as the source.
 > 
 > 2. **Relationship Establishment**: By selecting a reference model, you create a relationship where:
 >    - The new model becomes a "child" or "dependent" model
@@ -67,7 +71,7 @@ Before you begin, make sure you have the following installed:
 >    - Records in the new model can reference records in the source model
 > 
 > 3. **Record Identifier Inheritance**: When a reference model is selected, you'll see a checkbox option:
->    - **"Inherit [source_model_id] at the beginning of the [new_model] records identifiers"**
+>    - **"Inherit reference ID"**
 >    - When enabled, this means that the ID of the source model will be inherited and prefixed to the new model's record identifiers
 >    - For example: If source model "Sample" has ID "S001" and new model "Experiment" has ID "E001", the final identifier becomes "S001_E001"
 > 
@@ -96,7 +100,7 @@ Before you begin, make sure you have the following installed:
 #### Importing from TSV
 > Records can also be imported from existing TSV files: 
 >
->1. Click on the "Import TSV" button
+>1. Click on the "Import" button above the records
 >2. Map the TSV columns to the Model attributes 
 >3. Select the columns related to the records of the source model if any.
 
@@ -128,11 +132,11 @@ SCIENTRY supports four user roles:
 ## Next Steps
 
 - Read the [User Guide](/user-guide/) for detailed usage instructions
-- Check the [API Reference](/api-reference/) for integration options
+- Check the [API Reference](/developer-guide/api-reference) for integration options
 - Learn about [Deployment](/deployment) for production setup
 
 ## Need Help?
 
 - Check the [User Guide](/user-guide/) for detailed documentation
-- Review the [API Reference](/api-reference/) for technical details
+- Review the [API Reference](/developer-guide/api-reference) for technical details
 - Contact: emilio.righi@crg.eu 
